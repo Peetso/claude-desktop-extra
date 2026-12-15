@@ -28,12 +28,29 @@ OVERLAY="$REPO_DIR/scripts/windows/upstream-overlay.patch"
 mkdir -p "$DEST"
 [ -z "$(ls -A "$DEST")" ] || { echo "[prepare-sources] $DEST is not empty" >&2; exit 1; }
 
-# Tracked files only, as they are in the working tree.
-( cd "$REPO_DIR" && git ls-files -z | tar --null -T - -cf - ) | tar -xf - -C "$DEST"
+# Tracked files only, as they are in the working tree, with git's line-ending
+# normalization applied: a checkout with core.autocrlf=true (Git for Windows'
+# default) has CRLF working files, and copied verbatim they would put CRLF
+# into the patches, the injected JS and the shell scripts, and stop the overlay
+# from applying. The working tree is staged into a temporary index (the repo's
+# own index is not touched) and that index is written out to DEST byte for
+# byte; on a Linux checkout this is the same as copying the files.
+DEST_ABS="$(cd "$DEST" && { pwd -W 2>/dev/null || pwd; })"
+TMP_INDEX="$(mktemp "${TMPDIR:-/tmp}/cdb-prepare-index.XXXXXX")"
+trap 'rm -f "$TMP_INDEX"' EXIT
+# Start from the real index (staged files count as tracked), then stage the
+# working tree over it.
+cp "$(git -C "$REPO_DIR" rev-parse --absolute-git-dir)/index" "$TMP_INDEX"
+GIT_INDEX_FILE="$TMP_INDEX" git -C "$REPO_DIR" add -u
+GIT_INDEX_FILE="$TMP_INDEX" git -C "$REPO_DIR" -c core.autocrlf=false -c core.eol=lf \
+    checkout-index -a -f --prefix="$DEST_ABS/"
+[ -n "$(ls -A "$DEST")" ] || { echo "[prepare-sources] nothing was copied to $DEST" >&2; exit 1; }
 
 # A throwaway repo, so git apply works on DEST and nowhere else, and
-# `git -C DEST diff` shows the overlay afterwards.
+# `git -C DEST diff` shows the overlay afterwards. core.autocrlf off, so the
+# files stay as written there and the regenerated overlay is byte-exact.
 git -C "$DEST" init -q
+git -C "$DEST" config core.autocrlf false
 git -C "$DEST" add -A
 git -C "$DEST" -c user.name=overlay -c user.email=overlay@localhost commit -qm pristine
 

@@ -15,8 +15,9 @@
  *      the environment) selects a named profile. "default" or nothing is the
  *      default profile, which is left exactly as the official app runs it.
  *      A named profile sets:
- *        CLAUDE_USER_DATA_DIR = %APPDATA%\Claude-NAME  (read by upstream itself:
- *                               it moves userData and logs there, and skips
+ *        CLAUDE_USER_DATA_DIR = %APPDATA%\Claude-NAME  (set after upstream's
+ *                               own env cleanup, see applyProfile; upstream
+ *                               then moves userData and logs there and skips
  *                               its own 3P / MSIX data-folder switching)
  *        CLAUDE_CONFIG_DIR    = %USERPROFILE%\.claude-NAME (Claude Code CLI)
  *        CLAUDE_PROFILE       = NAME (window title: fix_profile_window_title)
@@ -99,10 +100,16 @@
     return _path.join(base, "claude-desktop-extra");
   }
 
+  // The folder comes from the validated profile name only. A
+  // CLAUDE_USER_DATA_DIR inherited from the environment is never used: a
+  // packaged build deletes it at startup ("signed builds ignore it"), and the
+  // profile switch keeps that protection. The folder is handed to upstream
+  // through globalThis.__cdbWinProfileDir, which add_windows_profiles.nim
+  // copies into CLAUDE_USER_DATA_DIR right AFTER upstream's own env cleanup,
+  // so upstream's data-folder handler moves userData and logs there.
   function applyProfile(name, why) {
     var dir = _path.join(_app.getPath("appData"), "Claude-" + name);
-    if (!process.env.CLAUDE_USER_DATA_DIR) process.env.CLAUDE_USER_DATA_DIR = dir;
-    else dir = process.env.CLAUDE_USER_DATA_DIR;
+    globalThis.__cdbWinProfileDir = dir;
     try { _app.setPath("userData", dir); } catch (e) {}
     process.env.CLAUDE_PROFILE = name;
     if (!process.env.CLAUDE_CONFIG_DIR) {

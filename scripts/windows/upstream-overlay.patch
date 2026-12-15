@@ -102,7 +102,7 @@ index 3214c79..93578a6 100644
      // pathological; spaces are deliberately ALLOWED, because "my notes.md" is an
      // ordinary tracked file and rejecting it would drop that one file back to the
 diff --git a/js/extra_settings_main.js b/js/extra_settings_main.js
-index 8a47701..8809289 100644
+index 38c79d5..77757a2 100644
 --- a/js/extra_settings_main.js
 +++ b/js/extra_settings_main.js
 @@ -477,7 +477,7 @@
@@ -123,7 +123,7 @@ index 8a47701..8809289 100644
      return /-3p$/.test(ud) ? ud : ud + "-3p";
    }
  
-@@ -4755,8 +4757,6 @@
+@@ -4779,8 +4781,6 @@
          __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Auto-fix author option is Linux only" }; };
        } else if (ch.indexOf("cdb-tray:") === 0) {
          __cdbEx_handlers[ch] = function () { return { ok: false, error: "the tray icon switch is Linux only" }; };
@@ -133,7 +133,7 @@ index 8a47701..8809289 100644
          __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Auto-fix ready-to-merge wake is Linux only" }; };
        } else if (ch.indexOf("cdb-session-start:") === 0) {
 diff --git a/js/extra_settings_page.js b/js/extra_settings_page.js
-index a81fa02..38cf02a 100644
+index b4617f4..a2fa28a 100644
 --- a/js/extra_settings_page.js
 +++ b/js/extra_settings_page.js
 @@ -588,12 +588,12 @@
@@ -263,7 +263,7 @@ index a724043..d43f9db 100644
    globalThis.__cdbFilesQuickOpenMain = true;
  
 diff --git a/js/files_quick_open_page.js b/js/files_quick_open_page.js
-index de45ab3..3e35ef8 100644
+index 938b9c6..08f42d1 100644
 --- a/js/files_quick_open_page.js
 +++ b/js/files_quick_open_page.js
 @@ -140,9 +140,21 @@
@@ -341,7 +341,7 @@ index 1647048..32678d7 100644
    var SITE_RE = /^https:\/\/[a-z0-9][a-z0-9-]*\.atlassian\.net\/?$/;
    var CLOUD_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 diff --git a/js/jira_tracker_main.js b/js/jira_tracker_main.js
-index 2c96b2e..e154151 100644
+index 43d18de..1a96f06 100644
 --- a/js/jira_tracker_main.js
 +++ b/js/jira_tracker_main.js
 @@ -1,6 +1,6 @@
@@ -414,7 +414,7 @@ index ab8797c..d6f3db3 100644
          s.folders[f.project] = f.path;
          s.folders = cleanFolders(s.folders);
 diff --git a/js/jira_tracker_view.js b/js/jira_tracker_view.js
-index e70ecf5..6c00f52 100644
+index 44cd0cc..6c0aaef 100644
 --- a/js/jira_tracker_view.js
 +++ b/js/jira_tracker_view.js
 @@ -1,6 +1,6 @@
@@ -426,10 +426,10 @@ index e70ecf5..6c00f52 100644
    var SCRIPT_SLOT = "/*__CDB_JIRA_SCRIPT__*/";
    var HASH_SLOT = "__CDB_JIRA_SCRIPT_HASH__";
 diff --git a/js/panel_tabs_main.js b/js/panel_tabs_main.js
-index ddd96fb..4701d1d 100644
+index c71a670..69ed0ba 100644
 --- a/js/panel_tabs_main.js
 +++ b/js/panel_tabs_main.js
-@@ -13,7 +13,7 @@
+@@ -12,7 +12,7 @@
   */
  ;/*__CDB_PANEL_TABS__*/(function () {
    "use strict";
@@ -465,7 +465,7 @@ index 7f8b2ec..e944ca0 100644
    globalThis.__cdbTranscriptLimitsMain = true;
  
 diff --git a/patches/Makefile b/patches/Makefile
-index 4dca16d..f2ca567 100644
+index f09f30f..3b05f00 100644
 --- a/patches/Makefile
 +++ b/patches/Makefile
 @@ -1,9 +1,10 @@
@@ -489,7 +489,35 @@ index 4dca16d..f2ca567 100644
  BINS := $(SRCS:.nim=)
  
  ifeq ($(strip $(SRCS)),)
-@@ -211,5 +212,11 @@ community/add_feature_jira_tracker: \
+@@ -33,11 +34,26 @@ endif
+ 
+ all: $(BINS)
+ 
++# On Windows (the Windows build, scripts/windows/build-windows.sh) nim names
++# its output NAME.exe: the binary is built as NAME.exe and copied to the
++# extensionless NAME that the orchestrator, the absorption probe and the test
++# harnesses look for (CreateProcess runs either). The copy is made by node:
++# MSYS/Cygwin tools (cp, mv, >) treat NAME as NAME.exe and cannot create it.
++ifeq ($(OS),Windows_NT)
++EXE  := .exe
++NODE ?= node
++else
++EXE  :=
++endif
++
+ # `%` matches the full path, so $* keeps the subdirectory (e.g. linux/fix_app_quit)
+ # and each patch gets its own nimcache subtree.
+ %: %.nim
+ 	@echo "  NIM  $@"
+-	@$(NIM) $(NIMFLAGS) --nimcache:.nimcache/$* -o:$@ $< > /dev/null
++	@$(NIM) $(NIMFLAGS) --nimcache:.nimcache/$* -o:$@$(EXE) $< > /dev/null
++ifneq ($(EXE),)
++	@$(NODE) -e "require('fs').copyFileSync(process.argv[1], process.argv[2])" $@$(EXE) $@
++endif
+ 
+ # JS snippets shared between patches. Nim embeds them via staticRead,
+ # so a change to the .js forces a rebuild of the binary.
+@@ -206,5 +222,11 @@ community/add_feature_jira_tracker: \
    ../js/jira_tracker_web_page.js
  
  
@@ -500,59 +528,28 @@ index 4dca16d..f2ca567 100644
 +windows/add_windows_update_notice: ../js/windows_update_notice_main.js
 +
  clean:
- 	@rm -rf $(BINS) .nimcache
+-	@rm -rf $(BINS) .nimcache
++	@rm -rf $(BINS) $(addsuffix $(EXE),$(if $(EXE),$(BINS))) .nimcache
 diff --git a/patches/community/add_feature_allow_non_anthropic_models.nim b/patches/community/add_feature_allow_non_anthropic_models.nim
-index a8ae4b4..f36a38f 100644
+index 051b5ac..18e4cb3 100644
 --- a/patches/community/add_feature_allow_non_anthropic_models.nim
 +++ b/patches/community/add_feature_allow_non_anthropic_models.nim
-@@ -121,7 +121,44 @@ proc apply*(input: string): string =
-   if discoveryCallees.len != 1:
-     echo &"  [FAIL] allow-non-anthropic-models: gateway discovery no longer goes through the guarded validator (discovery filter matched {discoveryCallees.len}/1) - re-audit"
-     quit(1)
--  let validatorName = discoveryCallees[0].replace("$", "\\$")
-+  var validatorName = discoveryCallees[0].replace("$", "\\$")
-+  # Anthropic's Windows 7.37095.0 keeps the validators in managedConfigSchemas.js
-+  # (staged with this bundle by apply_patches.py) and the chunk binds them by
-+  # digest through an accessor over that module's `values`:
-+  #   var{values:amt}=require("./managedConfigSchemas.js"),K=e=>{...return amt[e]}, ... tAt=K("0255f8c401ae")
-+  # and managedConfigSchemas.js maps the digest to the validator:
-+  #   values:{...,"0255f8c401ae":ax,...}   function ax(e,t){...switch(e){...case"gateway":case"mantle":return ix(t)}}
-+  # The digest is followed to that function; each link must be unique.
-+  if not result.contains(re2("function " & validatorName & """\(""")):
-+    let accessors = result.findAll(
-+      re2"""var\{values:([\w$]+)\}=require\("\./managedConfigSchemas\.js"\),([\w$]+)=([\w$]+)=>\{if\(!Object\.hasOwn\(([\w$]+),([\w$]+)\)\)throw Error\(`[^`]*`\);return ([\w$]+)\[([\w$]+)\]\}"""
-+    )
-+    var accessorNames: seq[string] = @[]
-+    for m in accessors:
-+      let values = result[m.group(0)]
-+      let param = result[m.group(2)]
-+      if result[m.group(3)] == values and result[m.group(4)] == param and
-+          result[m.group(5)] == values and result[m.group(6)] == param:
-+        accessorNames.add result[m.group(1)]
-+    var digests: seq[string] = @[]
-+    for m in result.findAll(
-+      re2("""(?:^|[^\w$.])""" & validatorName & """=([\w$]+)\("([0-9a-f]{12})"\)""")
-+    ):
-+      if result[m.group(0)] in accessorNames:
-+        digests.add result[m.group(1)]
-+    if accessorNames.len != 1 or digests.len != 1:
-+      echo &"  [FAIL] allow-non-anthropic-models: discovery validator {discoveryCallees[0]} is neither a function here nor one digest binding through the managedConfigSchemas.js accessor (accessors {accessorNames}, digests {digests}) - re-audit"
-+      quit(1)
-+    var targets: seq[string] = @[]
-+    for m in result.findAll(
-+      re2("""[{,]"?""" & digests[0] & """"?:([\w$]+)[,}]""")
-+    ):
-+      targets.add result[m.group(0)]
-+    if targets.len != 1:
-+      echo &"  [FAIL] allow-non-anthropic-models: digest {digests[0]} maps to {targets} in managedConfigSchemas.js, expected one validator - re-audit"
-+      quit(1)
-+    echo &"  [OK] B precondition: discovery validator {discoveryCallees[0]} is managedConfigSchemas.js digest {digests[0]} ({targets[0]})"
-+    validatorName = targets[0].replace("$", "\\$")
-   let armRe = re2(
-     "function " & validatorName &
-       """\([\w$]+,[\w$]+\)[{].{0,100}?switch\([\w$]+\)[{].{0,100}?.{0,100}?.{0,100}?case["`]gateway["`]:case["`]mantle["`]:return ([\w$]+)\("""
+@@ -81,9 +81,12 @@ proc apply*(input: string): string =
+   verifyDiscoveryPrecondition(result)
+ 
+   # E. setup-window signal for the ion-dist half
++  # The feature map is a plain call up to 18.19841.1 (`...stringify(Xa())`) and
++  # a member call on the setup-window module in Windows 19.9903.1
++  # (`...stringify(v3o.supportedFeatures())`).
+   var n = 0
+   result = result.replace(
+-    re2"""(defaultMessage:["`]Configure Third-Party Inference\\u2026["`],id:["`][^"`]{1,40}["`][}]\),webPreferences:[{]preload:[^{}]{0,100}?mainView\.js["`]\),(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[`--desktop-features=\$[{]JSON\.stringify\()([\w$]+\(\))(\)[}]`\][}])""",
++    re2"""(defaultMessage:["`]Configure Third-Party Inference\\u2026["`],id:["`][^"`]{1,40}["`][}]\),webPreferences:[{]preload:[^{}]{0,100}?mainView\.js["`]\),(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[`--desktop-features=\$[{]JSON\.stringify\()((?:[\w$]+\.)?[\w$]+\(\))(\)[}]`\][}])""",
+     proc(m: RegexMatch2, s: string): string =
+       inc n
+       let feats = s[m.group(1)]
 diff --git a/patches/community/add_feature_auto_archive_grace.nim b/patches/community/add_feature_auto_archive_grace.nim
-index 1166c31..cda8e22 100644
+index 60c0269..9f755ba 100644
 --- a/patches/community/add_feature_auto_archive_grace.nim
 +++ b/patches/community/add_feature_auto_archive_grace.nim
 @@ -92,17 +92,17 @@ proc apply*(input: string): string =
@@ -586,7 +583,7 @@ index 1166c31..cda8e22 100644
      kicked &
      ")}finally{__cdbOwn&&!this.sweeping&&await this.__cdbGrace().reconcileAll()}}async __cdbOriginalArchiveSweep(" &
      kicked & "=!1){"
-@@ -121,7 +121,7 @@ proc apply*(input: string): string =
+@@ -121,14 +121,18 @@ proc apply*(input: string): string =
      "confirmed-reopen",
    )
    let cancel =
@@ -595,160 +592,169 @@ index 1166c31..cda8e22 100644
      ".sessionId),"
  
    # What C, D, E and G sit in front of; asserted on the patched result too.
+   let gateTail = re2"if\([\w$]+\)\{if\(!this\.takesShare\("
+   let shortcutTail = re2"if\(([\w$]+)=([\w$]+)\.length>0&&"
++  # The worktree inspection after the PR block: a method up to 18.19841.1
++  # (`await o.assessRemoval(` / `inspectSessionWorktree(`); Windows 19.9903.1
++  # calls a module function over the session list instead:
++  #   let v=await i.n(t.o,[a],{timeoutMs:p,classifyDirt:!0})
+   let lateTail =
+-    re2"let [\w$]+=await [\w$]+\.(?:assessRemoval|inspectSessionWorktree)\("
++    re2"let [\w$]+=await (?:[\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(|[\w$]+\.[\w$]+\([\w$]+\.[\w$]+,\[[\w$]+\],\{timeoutMs:[\w$]+,classifyDirt:!0\}\))"
+   let observeTail = re2"\}let [\w$]+=this\.holdReason\("
+ 
+   proc followedBy(s, injected: string, tail: Regex2): bool =
+@@ -207,7 +211,7 @@ proc apply*(input: string): string =
+   # G: an unconfirmed close is gated only after upstream confirmed it
+   result = once(
+     result,
+-    re2"this\.noPrAnswer\.delete\([\w$]+\.sessionId\)\}\}let [\w$]+=await [\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(",
++    re2"this\.noPrAnswer\.delete\([\w$]+\.sessionId\)\}\}let [\w$]+=await (?:[\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(|[\w$]+\.[\w$]+\([\w$]+\.[\w$]+,\[[\w$]+\],\{timeoutMs:[\w$]+,classifyDirt:!0\}\))",
+     proc(m: RegexMatch2, s: string): string =
+       let text = s[m.boundaries]
+       let cut = text.find("}}") + 2
 diff --git a/patches/community/add_feature_auto_archive_grace_ion.nim b/patches/community/add_feature_auto_archive_grace_ion.nim
-index e3679c8..38b1cbb 100644
+index 3cdc2dc..4eb9e17 100644
 --- a/patches/community/add_feature_auto_archive_grace_ion.nim
 +++ b/patches/community/add_feature_auto_archive_grace_ion.nim
-@@ -65,12 +65,15 @@ type Aliases = object
+@@ -60,23 +60,56 @@ proc vendorImports(
+         parts[0]
+     result.byExport[exported] = local
+     result.byLocal[local] = exported
++  # Windows 19.9903.1's ion-dist re-binds imports right after the import
++  # statements, in one `var` list of plain `local=import` pairs:
++  #   import{...,Zt,...}from"./vendor-frame-WkS21xod.js";...;var It=gl,...,_v=Zt,...;
++  # A name bound there to a vendor-frame import stands for that export too.
++  # Only that one statement counts, and only when every entry is a plain pair.
++  # The import statements run on from the vendor-frame one (some chunks start
++  # with Vite's `const __vite__mapDeps=...;` before their imports).
++  var pos = m.boundaries.a
++  while s.continuesWith("import", pos):
++    let semi = s.find(';', pos)
++    if semi < 0:
++      break
++    pos = semi + 1
++  if pos > m.boundaries.a and s.continuesWith("var ", pos):
++    let semi = s.find(';', pos)
++    if semi > 0:
++      var pairs: seq[(string, string)] = @[]
++      var plain = true
++      for entry in s[pos + 4 ..< semi].split(','):
++        var m: RegexMatch2
++        if entry.match(re2"""([\w$]+)=([\w$]+)""", m):
++          pairs.add((entry[m.group(0)], entry[m.group(1)]))
++        else:
++          plain = false
++          break
++      if plain:
++        for (alias, target) in pairs:
++          if target in result.byLocal and alias notin result.byLocal:
++            result.byLocal[alias] = result.byLocal[target]
+ 
+ type Aliases = object
    vendor: string
    exports: array[5, string] # in `placeholders` order
  
--proc resolveAliases(notice, row: string): Aliases =
--  let subscriber = unique(
--    notice,
--    re2"""\[[\w$]+,[\w$]+\]=([\w$]+)\(\),[^;]*;return [^;]*;let [^;]*?ccAutoArchiveOnPrClose===!0\)\};return [^;]*?getPreferences[^;]*?,([\w$]+)\([\w$]+,[\w$]+\),[\w$]+\}""",
--    "preference subscriber",
--  )
-+# The ccAutoArchiveOnPrClose preference subscriber. It shares the notice chunk
-+# up to Anthropic's Windows 6.28899; in Windows 7.37095.0 the notice has its own
-+# chunk and the subscriber stays behind, so it is found by content across the
-+# SPA, like the PR bar row.
-+let subscriberRe =
-+  re2"""\[[\w$]+,[\w$]+\]=([\w$]+)\(\),[^;]*;return [^;]*;let [^;]*?ccAutoArchiveOnPrClose===!0\)\};return [^;]*?getPreferences[^;]*?,([\w$]+)\([\w$]+,[\w$]+\),[\w$]+\}"""
-+
-+proc resolveAliases(notice, sub, row: string): Aliases =
-+  let subscriber = unique(sub, subscriberRe, "preference subscriber")
-   let jsx = unique(
-     notice,
-     re2"""([\w$]+)\("div",\{role:"status","aria-live":"polite","data-find-omitted":"",className:""",
-@@ -83,21 +86,29 @@ proc resolveAliases(notice, row: string): Aliases =
-     "PR bar row fragment",
++# Windows 19.9903.1's ion-dist declares these locals with `var` where the
++# earlier builds have `let` (`function Z_(e){var $=J9(10),{hold:t,sessionRef:n}=e,`,
++# `var{0:t,1:n}=_v();return Gw(()=>{if(!e)return;var t=e=>{...`): the
++# subscriber, PR bar row, notice and rail anchors accept either keyword.
+ const subOldRe =
+   re2"""\[[\w$]+,[\w$]+\]=([\w$]+)\(\),[^;]*;return [^;]*;let [^;]*?ccAutoArchiveOnPrClose===!0\)\};return [^;]*?getPreferences[^;]*?,([\w$]+)\([\w$]+,[\w$]+\),[\w$]+\}"""
+ const subNewRe =
+-  re2"""\{0:[\w$]+,1:[\w$]+\}=([\w$]+)\(\);return ([\w$]+)\(\(\)=>\{if\(![\w$]+\)return;let [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\([\w$]+,[\w$]+\),[\w$]+\([\w$]+\)\},[\w$]+\([\w$]+\)\),[\w$]+\}"""
++  re2"""\{0:[\w$]+,1:[\w$]+\}=([\w$]+)\(\);return ([\w$]+)\(\(\)=>\{if\(![\w$]+\)return;(?:let|var) [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\([\w$]+,[\w$]+\),[\w$]+\([\w$]+\)\},[\w$]+\([\w$]+\)\),[\w$]+\}"""
+ const divRe =
+   re2"""([\w$]+)\("div",\{role:"status","aria-live":"polite","data-find-omitted":"",className:(`[^`]*`|"[^"]*"),children:([^}]+)\}\)"""
+ const onscreenRe =
+   re2"""if\([\w$]+!==void 0&&[\w$]+\([\w$]+\)\)return [^;]*?([\w$]+)\([\w$]+,\{sessionRef:[\w$]+\}\)"""
+ const rowOldRe =
+-  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{let [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?([\w$]+)\(([\w$]+),\{children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)\):[\w$]+\[\d+\]\}"""
++  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?([\w$]+)\(([\w$]+),\{children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)\):[\w$]+\[\d+\]\}"""
+ const rowNewRe =
+-  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{let [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?[\w$]+\(([\w$]+),[\w$]+\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\)\)\}"""
++  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?[\w$]+\(([\w$]+),[\w$]+\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\)\)\}"""
+ 
+ proc resolveAliases(pref, notice, row: string): Aliases =
+   let subOld = pref.findAll(subOldRe)
+@@ -191,7 +224,7 @@ proc restoreRail(s: string): string =
+ proc applyNotice(s: string, aliases: Aliases): string =
+   let site = unique(
+     s,
+-    re2"""function ([\w$]+)\(([\w$]+)\)\{let [\w$]+=[\w$]+\(\d+\),\{hold:[\w$]+,sessionRef:[\w$]+\}=[\w$]+,""",
++    re2"""function ([\w$]+)\(([\w$]+)\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{hold:[\w$]+,sessionRef:[\w$]+\}=[\w$]+,""",
+     "notice",
    )
-   let locals = [
--    notice[subscriber.group(0)],
--    notice[subscriber.group(1)],
-+    sub[subscriber.group(0)],
-+    sub[subscriber.group(1)],
-     notice[jsx.group(0)],
-     row[fragment.group(0)],
-     row[fragment.group(1)],
-   ]
-   let imports = vendorImports(notice)
-+  let subImports = vendorImports(sub)
-   let rowImports = vendorImports(row)
--  if rowImports.file != imports.file:
-+  if rowImports.file != imports.file or subImports.file != imports.file:
-     raise newException(
--      ValueError, "notice and PR bar row import different vendor-frame files"
-+      ValueError,
-+      "notice, preference subscriber and PR bar row import different vendor-frame files",
-     )
-   result.vendor = imports.file
-   for i, local in locals:
--    let byLocal = if i < 3: imports.byLocal else: rowImports.byLocal
-+    let byLocal =
-+      if i < 2:
-+        subImports.byLocal
-+      elif i < 3:
-+        imports.byLocal
-+      else:
-+        rowImports.byLocal
-     if local notin byLocal:
-       raise newException(
-         ValueError, placeholders[i] & ": " & local & " is not a vendor-frame import"
-@@ -223,8 +234,8 @@ proc isRow(s: string): bool =
- when isMainModule:
-   if paramCount() != 1:
-     quit("Usage: add_feature_auto_archive_grace_ion <ion-dist>", 1)
--  var noticePath, railPath, noticeInput, railInput, rowInput: string
--  var notices, rails, rows = 0
-+  var noticePath, railPath, noticeInput, railInput, rowInput, subPath, subInput: string
-+  var notices, rails, rows, subs = 0
-   for kind, file in walkDir(paramStr(1) / "assets" / "v1"):
-     if kind != pcFile or not file.endsWith(".js"):
-       continue
-@@ -240,9 +251,14 @@ when isMainModule:
-     if input.isRow:
-       inc rows
-       rowInput = input
--  if notices != 1 or rails != 1 or rows != 1 or noticePath == railPath:
-+    if input.findAll(subscriberRe).len > 0:
-+      subs += input.findAll(subscriberRe).len
-+      subPath = file
-+      subInput = input
-+  if notices != 1 or rails != 1 or rows != 1 or subs != 1 or noticePath == railPath or
-+      subPath == railPath:
-     quit(
--      "[FAIL] archive grace UI: expected one notice, one PR bar row and one distinct session rail chunk",
-+      "[FAIL] archive grace UI: expected one notice, one PR bar row, one preference subscriber and one distinct session rail chunk",
-       1,
-     )
-   try:
-@@ -251,8 +267,11 @@ when isMainModule:
-     let noticeOriginal = restoreNotice(noticeInput)
-     let railOriginal = restoreRail(railInput)
-     # The row chunk is never written, unless it is the notice chunk itself.
-+    # The subscriber chunk is never written either, unless it is the notice chunk.
-     let aliases = resolveAliases(
--      noticeOriginal, if rowInput == noticeInput: noticeOriginal else: rowInput
-+      noticeOriginal,
-+      if subPath == noticePath: noticeOriginal else: subInput,
-+      if rowInput == noticeInput: noticeOriginal else: rowInput,
-     )
-     let noticeOutput = applyNotice(noticeOriginal, aliases)
-     let railOutput = applyRail(railOriginal, aliases)
+   let jsx = unique(
+@@ -219,18 +252,20 @@ proc applyNotice(s: string, aliases: Aliases): string =
+ proc applyRail(s: string, aliases: Aliases): string =
+   let site = unique(
+     s,
+-    re2"""function ([\w$]+)\(([\w$]+)\)\{let [\w$]+=[\w$]+\(\d+\),\{session:[\w$]+,pullRequests:[\w$]+,plan:[\w$]+,artifacts:[\w$]+,[^}]+outputsSession:[\w$]+,""",
++    re2"""function ([\w$]+)\(([\w$]+)\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{session:[\w$]+,pullRequests:[\w$]+,plan:[\w$]+,artifacts:[\w$]+,[^}]+outputsSession:[\w$]+,""",
+     "session rail",
+   )
+   let bodyEnd = s.find("function ", site.boundaries.b)
+   if bodyEnd < 0:
+     raise newException(ValueError, "session rail: no end")
+   let body = s[site.boundaries.a ..< bodyEnd]
++  # Windows 19.9903.1's aside has no capture handlers:
++  #   return G2($,119,B9("aside",{ref:ge,"aria-label":se,tabIndex:-1,className:ve,children:OD(be,Re)}))}
+   # Every return is either `return null` or the aside with a two-element
+   # children array (the wrapper also guards with Array.isArray at run time).
+   let aside = unique(
+     body,
+-    re2"""return [^;]*?([\w$]+)\("aside",\{ref:[\w$]+,"aria-label":[\w$]+,tabIndex:-1,onMouseDownCapture:[\w$]+,onClickCapture:[\w$]+,onDoubleClickCapture:[\w$]+,className:[\w$]+,children:(?:\[[\w$]+,[\w$]+\]|[\w$]+\([\w$]+,[\w$]+\))\}\)\)?(?::[\w$]+\[\d+\])?\}$""",
++    re2"""return [^;]*?([\w$]+)\("aside",\{ref:[\w$]+,"aria-label":[\w$]+,tabIndex:-1,(?:onMouseDownCapture:[\w$]+,onClickCapture:[\w$]+,onDoubleClickCapture:[\w$]+,)?className:[\w$]+,children:(?:\[[\w$]+,[\w$]+\]|[\w$]+\([\w$]+,[\w$]+\))\}\)\)?(?::[\w$]+\[\d+\])?\}$""",
+     "session rail aside",
+   )
+   let returns = body.findAll(re2"""\breturn\b""").len
+@@ -241,7 +276,9 @@ proc applyRail(s: string, aliases: Aliases): string =
+   let imports = vendorImports(s)
+   let jsxMany = imports.byExport[aliases.exports[3]]
+   let jsxOne = imports.byExport[aliases.exports[2]]
+-  if body[aside.group(0)] != jsxMany:
++  # The aside is built with jsxs, called by its import name or by a local
++  # alias of it (19.9903.1: `B9("aside",...)` with `var ...,B9=UK`).
++  if imports.byLocal.getOrDefault(body[aside.group(0)]) != aliases.exports[3]:
+     raise newException(ValueError, "session rail: aside is not built with jsxs")
+   let name = s[site.group(0)]
+   let arg = s[site.group(1)]
 diff --git a/patches/community/add_feature_files_quick_open.nim b/patches/community/add_feature_files_quick_open.nim
-index fa148b9..e63b788 100644
+index 6bb1d6c..c0e3bc2 100644
 --- a/patches/community/add_feature_files_quick_open.nim
 +++ b/patches/community/add_feature_files_quick_open.nim
-@@ -74,6 +74,26 @@ const EXPECTED_PATCHES = 2 # A: page/main injection, B: worker-host env passthro
- # Groups: 0 = the worker bundle path, 1 = the service name, 2 = the quote char.
- let forkRe =
-   re2"""utilityProcess\.fork\(([\w$]+),\[\],\{serviceName:([\w$]+),stdio:(["`])pipe["`](?=[,}])"""
-+# Anthropic's Windows 7.37095.0 routes every fork through one pass-through
-+# wrapper and the worker host calls that instead:
-+#   function Gun(e,t,n,{exitsOnSigterm:r=!1}={}){return u.utilityProcess.fork(e,t,n)}
-+#   o=Gun(r,[],{serviceName:t,stdio:"pipe",...this.opts.env&&{env:this.opts.env()},...},n)
-+# A call through a name counts only once that name is proven to be such a
-+# wrapper (its first three parameters handed to utilityProcess.fork unchanged).
-+# Groups: 0 = wrapper name, 1/2/3 = its first three parameters, 4/5/6 = the
-+# fork() arguments.
-+let forkWrapperRe =
-+  re2"""function ([\w$]+)\(([\w$]+),([\w$]+),([\w$]+)(?:,\{[^{}()]*\}=\{\})?\)\{return [\w$]+\.utilityProcess\.fork\(([\w$]+),([\w$]+),([\w$]+)\)\}"""
-+# Groups: 0 = callee, 1 = the worker bundle path, 2 = the service name, 3 = the
-+# quote char.
-+let forkCallRe =
-+  re2"""([\w$]+)\(([\w$]+),\[\],\{serviceName:([\w$]+),stdio:(["`])pipe["`](?=[,}])"""
-+
-+proc forkWrappers(s: string): seq[string] =
-+  for m in s.findAll(forkWrapperRe):
-+    if s[m.group(1)] == s[m.group(4)] and s[m.group(2)] == s[m.group(5)] and
-+        s[m.group(3)] == s[m.group(6)]:
-+      result.add s[m.group(0)]
- # Our injected end-state, asserted positively (Rule 6) rather than inferred from
- # the absence of the pre-patch shape. Quote-agnostic for the same reason.
- let forkEndStateRe =
-@@ -140,6 +160,20 @@ proc apply*(input: string): string =
-         "utilityProcess.fork(" & s[m.group(0)] & ",[],{serviceName:" & s[m.group(1)] &
-           ",stdio:" & q & "pipe" & q & ",env:Object.assign({},process.env)",
-     )
-+    if count == 0:
-+      let wrappers = forkWrappers(result)
-+      result = result.replace(
-+        forkCallRe,
-+        proc(m: RegexMatch2, s: string): string =
-+          let callee = s[m.group(0)]
-+          let at = m.boundaries.a
-+          if callee notin wrappers or (at > 0 and s[at - 1] == '.'):
-+            return s[m.boundaries]
-+          inc count
-+          let q = s[m.group(3)]
-+          callee & "(" & s[m.group(1)] & ",[],{serviceName:" & s[m.group(2)] & ",stdio:" & q &
-+            "pipe" & q & ",env:Object.assign({},process.env)",
-+      )
-     if count != 1:
-       echo "  [FAIL] files quick open: expected exactly 1 generic worker-host fork site, found " &
-         $count &
+@@ -156,6 +156,11 @@ proc apply*(input: string): string =
+         if not callee.endsWith("utilityProcess.fork") and
+             (wrapperName.len == 0 or callee != wrapperName):
+           return s[m.boundaries]
++        # A member call that only shares the wrapper's name (`x.Gun(`) is
++        # another function: not a fork site.
++        let at = m.boundaries.a
++        if not callee.endsWith("utilityProcess.fork") and at > 0 and s[at - 1] == '.':
++          return s[m.boundaries]
+         inc count
+         let q = s[m.group(3)]
+         callee & "(" & s[m.group(1)] & ",[],{serviceName:" & s[m.group(2)] & ",stdio:" &
+diff --git a/patches/community/add_feature_jira_tracker.nim b/patches/community/add_feature_jira_tracker.nim
+index 1743136..8c7dc7e 100644
+--- a/patches/community/add_feature_jira_tracker.nim
++++ b/patches/community/add_feature_jira_tracker.nim
+@@ -26,8 +26,13 @@ const
+   EXPECTED_PATCHES = 3 # A module, B session manager, C native view attach
+ 
+ let sessionsKeyRe = re2"""getClaudeCodeSessionManager:\(\)=>([\w$]+)"""
++# Up to 18.19841.1: async function TC(){if(wC)return wC;let{claudeCodeSessionManager:e}=await ...
++# Windows 19.9903.1 caches in a store and waits for the LocalSessionManager
++# service first; the shape is the same accessor:
++#   async function QZ(){let e=fws.peek();if(e)return e;let t=ows("LocalSessionManager");t&&await t;
++#     let{claudeCodeSessionManager:n}=await ...
+ let sessionsDefRe =
+-  re2"""async function ([\w$]+)\(\)\{if\(([\w$]+)\)return ([\w$]+);let\{claudeCodeSessionManager:([\w$]+)\}=await """
++  re2"""async function ([\w$]+)\(\)\{(?:let [\w$]+=[\w$]+\.peek\(\);)?if\(([\w$]+)\)return ([\w$]+);(?:let [\w$]+=[\w$]+\(["`]LocalSessionManager["`]\);[\w$]+&&await [\w$]+;)?let\{claudeCodeSessionManager:([\w$]+)\}=await """
+ let attachKeyRe = re2"""onNativeViewAttached:\(\)=>([\w$]+)"""
+ let attachDefRe =
+   re2"""function ([\w$]+)\(([\w$]+)\)\{return ([\w$]+)\.add\(([\w$]+)\),\(\)=>\{([\w$]+)\.delete\(([\w$]+)\)\}\}"""
 diff --git a/patches/community/add_feature_theme_picker.nim b/patches/community/add_feature_theme_picker.nim
 index 38265f3..9355c1f 100644
 --- a/patches/community/add_feature_theme_picker.nim
@@ -781,7 +787,7 @@ index 38265f3..9355c1f 100644
  __cdbPk_win.loadFile(a.html);
  __cdbPk_log("window opened ("+a.html+")");
 diff --git a/patches/core/add_feature_custom_themes.nim b/patches/core/add_feature_custom_themes.nim
-index 9b0a6d6..c8dd48c 100644
+index 465f5c1..5dd6ce0 100644
 --- a/patches/core/add_feature_custom_themes.nim
 +++ b/patches/core/add_feature_custom_themes.nim
 @@ -244,7 +244,7 @@ static:
@@ -821,8 +827,43 @@ index f03ea70..0c45304 100644
      else:
        # Groups: 0 the cache assigned, 1 the cache the IIFE returns, 2 the memo,
        # 3 the getter, 4 the cache the getter returns. 0, 1 and 4 must agree.
+diff --git a/patches/core/add_growthbook_overrides.nim b/patches/core/add_growthbook_overrides.nim
+index f28327f..6f23f66 100644
+--- a/patches/core/add_growthbook_overrides.nim
++++ b/patches/core/add_growthbook_overrides.nim
+@@ -74,8 +74,15 @@ const EXPECTED_PATCHES = 2
+ #   function RZt(e,t,n=null){X_=t,cZt=n;let r=Y_;Y_=NZt(e);let i=Object.keys(Y_).length,...
+ # Both the optional third `x=null` parameter and the optional extra `,a=b`
+ # store are accepted; the transform call and log-line anchor are unchanged.
++# Windows 19.9903.1 shape: between the key count and the log line the setter
++# now builds the changed-key Set and reads a flag (string literals inside), so
++# the gap is up to 500 characters of any kind, matched lazily; the match must
++# be unique (exactly one setter whose transform takes the first parameter):
++#   function O4t(e,t,n=null){ug=t,K2t=n;let r=lg;lg=x4t(e);let i=Object.keys(lg).length,
++#     a=new Set(...),o=Object.keys(r).filter(...),s=Ag("3808318891")!=="off";if(...)&&(E4t+=1),
++#     L.info("[growthbook] loaded %d features (%d changed)",i,a.size)
+ const SETTER_PAT =
+-  re2"""(function [\w$]+\(([\w$]+),[\w$]+(?:,[\w$]+=null)?\)\{[\w$]+=[\w$]+(?:,[\w$]+=[\w$]+)?;(?:const|let|var) [\w$]+=[\w$]+;[\w$]+=)([\w$]+\(([\w$]+)\))(;(?:const|let|var) [\w$]+=Object\.keys\([\w$]+\)\.length[^"`]{0,100}[^"`]{0,100}["`]\[growthbook\] loaded %d features \(%d changed\)["`])"""
++  re2"""(function [\w$]+\(([\w$]+),[\w$]+(?:,[\w$]+=null)?\)\{[\w$]+=[\w$]+(?:,[\w$]+=[\w$]+)?;(?:const|let|var) [\w$]+=[\w$]+;[\w$]+=)([\w$]+\(([\w$]+)\))(;(?:const|let|var) [\w$]+=Object\.keys\([\w$]+\)\.length.{0,100}?.{0,100}?.{0,100}?.{0,100}?.{0,100}?["`]\[growthbook\] loaded %d features \(%d changed\)["`])"""
+ 
+ proc apply*(input: string): string =
+   result = input
+@@ -104,9 +111,10 @@ proc apply*(input: string): string =
+     for m in result.findAll(SETTER_PAT):
+       if result[m.group(1)] == result[m.group(3)]:
+         setter = m
+-        hooked = 1
+-        break
+-    if hooked == 1:
++        inc hooked
++    if hooked > 1:
++      echo &"  [FAIL] features-store setter pattern: {hooked} matches, expected 1 - re-audit"
++    elif hooked == 1:
+       let head = result[setter.group(0)] # "function F(e,t){OS=t;let n=DS;DS="
+       let transformCall = result[setter.group(2)] # "jit(e)"
+       let tail = result[setter.group(4)]
 diff --git a/scripts/apply_patches.py b/scripts/apply_patches.py
-index 0d5ae06..bc2c996 100644
+index 62ca057..ea184ab 100644
 --- a/scripts/apply_patches.py
 +++ b/scripts/apply_patches.py
 @@ -11,7 +11,11 @@ target location.
@@ -838,7 +879,7 @@ index 0d5ae06..bc2c996 100644
  
  <app_dir> is the directory that contains app.asar.contents/, i.e. the same
  path that build-patched-tarball.sh uses as "$WORK_DIR/app".
-@@ -35,6 +39,40 @@ PATCH_SUBDIRS = ("linux", "core", "community")
+@@ -35,6 +39,41 @@ PATCH_SUBDIRS = ("linux", "core", "community")
  # remove a patch.
  EXPECTED_PATCH_COUNT = 78
  
@@ -854,6 +895,7 @@ index 0d5ae06..bc2c996 100644
 +# routing (patches/windows/ does that on Windows). Linux fixes stay out.
 +WINDOWS_PATCH_SET = (
 +    "add_feature_allow_non_anthropic_models",
++    "add_feature_allow_non_anthropic_models_schemas",
 +    "add_feature_auto_archive_grace",
 +    "add_feature_auto_archive_grace_web",
 +    "add_feature_custom_models",
@@ -879,59 +921,7 @@ index 0d5ae06..bc2c996 100644
  # Byte strings that only ever appear in a bundle one of our builds already
  # patched: every injected identifier starts with `__cdb`, and
  # `__nav_spoof_applied` is the marker of the navigator spoof removed for issue
-@@ -117,6 +155,9 @@ MARKER_PREFIX = "/*__CDB_SPLIT__"
- MARKER_RE = re.compile(rb"\n/\*__CDB_SPLIT__([^*\n]+?)__\*/\n")
- 
- 
-+SHARED_BUNDLE_MODULES = ("managedConfigSchemas.js",)
-+
-+
- def chunk_parts(target_path: Path) -> list[Path] | None:
-     """Return [target, chunk1, chunk2, ...] if code-split siblings exist, else None.
- 
-@@ -127,7 +168,40 @@ def chunk_parts(target_path: Path) -> list[Path] | None:
-     (index*.chunk-*) so both layouts are staged the same way.
-     """
-     chunks = sorted(target_path.parent.glob(f"{target_path.stem}*.chunk-*{target_path.suffix}"))
--    return [target_path] + chunks if chunks else None
-+    if chunks:
-+        # Anthropic's Windows 7.37095.0 moved the managed-config schemas and the
-+        # 3P model validators out of the main bundle into
-+        # managedConfigSchemas.js, which the stub's chunks read by digest
-+        # (`var{values:X}=require("./managedConfigSchemas.js")`). No patch
-+        # targets that module on its own, so it is staged with the bundle that
-+        # requires it and patches see the validators where they now live.
-+        shared = [
-+            target_path.parent / name
-+            for name in SHARED_BUNDLE_MODULES
-+            if (target_path.parent / name).is_file()
-+            and any(
-+                f'require("./{name}")'.encode() in p.read_bytes() for p in [target_path] + chunks
-+            )
-+        ]
-+        return [target_path] + chunks + shared
-+    # Anthropic's Windows 7.37095.0 splits the file-index worker too:
-+    # fileIndexWorker.js keeps the host and require()s its scorer from a
-+    # content-hashed sibling (./sdk-<hash>.js, plus ./rolldown-runtime-<hash>.js).
-+    # A target without a chunk family is staged with the content-hashed
-+    # same-directory modules it requires (`<name>-<8-char hash>.js`), so a patch
-+    # still sees the whole logical worker. Named modules (index.js,
-+    # managedConfigSchemas.js, earlyShell.js) are never pulled in: they are
-+    # targets or bundles of their own.
-+    required = sorted(
-+        {
-+            target_path.parent / name.decode()
-+            for name in re.findall(
-+                rb'require\("\./([\w$.-]+-[\w$-]{8}\.js)"\)', target_path.read_bytes()
-+            )
-+        }
-+    )
-+    required = [p for p in required if p != target_path and p.is_file()]
-+    return [target_path] + required if required else None
- 
- 
- def marker_for(name: str) -> bytes:
-@@ -214,12 +288,58 @@ def run_nim_patch(nim_bin: Path, target_file: Path) -> bool:
+@@ -219,12 +258,58 @@ def run_nim_patch(nim_bin: Path, target_file: Path) -> bool:
          return False
  
  
@@ -994,7 +984,7 @@ index 0d5ae06..bc2c996 100644
  
      if not patches_dir.is_dir():
          print(f"[ERROR] patches_dir not found: {patches_dir}", file=sys.stderr)
-@@ -268,6 +388,9 @@ def main():
+@@ -273,6 +358,9 @@ def main():
          )
          sys.exit(1)
  
@@ -1005,7 +995,7 @@ index 0d5ae06..bc2c996 100644
      nim_jobs_by_target = {}  # real_target -> list[(patch_file, nim_binary)]
  
 diff --git a/scripts/run-feature-tests.sh b/scripts/run-feature-tests.sh
-index 55e3bf7..6550c2d 100755
+index 0f76fdb..51676cd 100644
 --- a/scripts/run-feature-tests.sh
 +++ b/scripts/run-feature-tests.sh
 @@ -1,5 +1,5 @@
@@ -1023,7 +1013,7 @@ index 55e3bf7..6550c2d 100755
  
  set -uo pipefail
  
-@@ -34,17 +35,25 @@ EXPECTED_TEST_HARNESSES=104
+@@ -34,17 +35,25 @@ EXPECTED_TEST_HARNESSES=102
  CATEGORIES=(community core linux)
  
  usage() {
@@ -1045,53 +1035,35 @@ index 55e3bf7..6550c2d 100755
 +# lines so that upstream adding a harness does not break this overlay.
 +if [ "$ENFORCE_COUNT" = true ]; then
 +    CATEGORIES+=(windows)
-+    EXPECTED_TEST_HARNESSES=$((EXPECTED_TEST_HARNESSES + 4))
++    EXPECTED_TEST_HARNESSES=$((EXPECTED_TEST_HARNESSES + 7))
 +fi
 +
  if ! command -v node >/dev/null 2>&1; then
      echo "[ERROR] node is required to run the feature test harnesses" >&2
      exit 1
 diff --git a/scripts/tests/community/test-allow-non-anthropic-models.mjs b/scripts/tests/community/test-allow-non-anthropic-models.mjs
-index e5cbe38..40dc649 100644
+index c36b059..e21798f 100644
 --- a/scripts/tests/community/test-allow-non-anthropic-models.mjs
 +++ b/scripts/tests/community/test-allow-non-anthropic-models.mjs
-@@ -251,6 +251,34 @@ if (!binRunnable) {
-   let refused = false;
-   try { execFileSync(BIN, [half], { encoding: "utf8" }); } catch (e) { refused = /half-patched/.test(String(e.stdout)); }
-   ok(refused, "a half-patched bundle (one site missing) fails loud");
-+
-+  // Windows 7.37095.0: the validators live in managedConfigSchemas.js (staged
-+  // with the bundle by apply_patches.py) and the chunk binds the discovery
-+  // validator by digest through an accessor over that module's `values`.
-+  const schemasPart = 'var __schemas={values:{b1059f0e1d33:HCe,"0255f8c401ae":Mo,"65b711526108":pIe}};var require=()=>__schemas;';
-+  const digestBinding = 'var{values:amt}=require("./managedConfigSchemas.js"),K=e=>{if(!Object.hasOwn(amt,e))throw Error(`./managedConfigSchemas.js has no export with digest ${e}: it is from another build`);return amt[e]},tAt=K("0255f8c401ae");';
-+  const fixture7 = FIXTURE
-+    .replace("function ZEn(l,a,d){", schemasPart + digestBinding + "function ZEn(l,a,d){")
-+    .replace("l.filter((e=>Mo(p,e.id).ok", "l.filter((e=>tAt(p,e.id).ok");
-+  const f7 = join(dir, "staged_index_v7.js");
-+  writeFileSync(f7, fixture7);
-+  const out7 = execFileSync(BIN, [f7], { encoding: "utf8" });
-+  ok(/digest 0255f8c401ae \(Mo\)/.test(out7) && /\[PASS\]/.test(out7), "7.37095 digest chain: discovery validator followed to Mo, all 4 parts applied");
-+  const patched7 = readFileSync(f7, "utf8");
-+  const stock7 = runFixture(fixture7, false), off7 = runFixture(patched7, false), on7 = runFixture(patched7, true);
-+  ok(JSON.stringify(off7) === JSON.stringify(stock7) && JSON.stringify(stock7.disc) === JSON.stringify(stock.disc), "7.37095 digest chain: switch OFF is stock, and stock matches the direct-call layout");
-+  ok(IDS.every((id) => on7.disc.includes(id)) && on7.hce.every((v) => v === true), "7.37095 digest chain: discovery ON keeps every row (through B)");
-+  for (const [label, text] of [
-+    ["no accessor over managedConfigSchemas.js", fixture7.replace('require("./managedConfigSchemas.js")', 'require("./other.js")')],
-+    ["digest mapped twice", fixture7.replace('"65b711526108":pIe', '"65b711526108":pIe,x:{"0255f8c401ae":HCe}')],
-+    ["digest not exported", fixture7.replace('"0255f8c401ae":Mo,', "")],
-+  ]) {
-+    const fb = join(dir, "broken7.js");
-+    writeFileSync(fb, text);
-+    let failed = false;
-+    try { execFileSync(BIN, [fb], { encoding: "utf8" }); } catch (e) { failed = /\[FAIL\]/.test(String(e.stdout)); }
-+    ok(failed && !readFileSync(fb, "utf8").includes(GUARD), "7.37095 digest chain fails closed: " + label);
-+  }
-   rmSync(dir, { recursive: true, force: true });
- }
+@@ -370,11 +370,13 @@ if (!binRunnable || !schemasBinRunnable) {
+       ok(chk(true, "anthropic", "melious/deepseek-v4.1-flash") === "one-p", "D real: a 1P provider skips the branch either way");
+     }
  
+-    // E: the spliced --desktop-features template of the Setup window (with optional leading webPreferences spread).
+-    const e = /Configure Third-Party Inference\\u2026[^`]{0,200}?(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[(`--desktop-features=\$\{JSON\.stringify\(\/\*cdb-mb:setup-window\*\/\(\(globalThis[^?]*\?\{\.\.\.([\w$]+)\(\),cdbAllowNonAnthropicModels:\{status:"supported"\}\}:\2\(\)\)\)\}`)\]/.exec(patchedI);
++    // E: the spliced --desktop-features template of the Setup window (with optional leading webPreferences spread);
++    // the feature map is a member call in Windows 19.9903.1 (`v3o.supportedFeatures()`).
++    const e = /Configure Third-Party Inference\\u2026[^`]{0,200}?(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[(`--desktop-features=\$\{JSON\.stringify\(\/\*cdb-mb:setup-window\*\/\(\(globalThis[^?]*\?\{\.\.\.((?:[\w$]+\.)?[\w$]+)\(\),cdbAllowNonAnthropicModels:\{status:"supported"\}\}:\2\(\)\)\)\}`)\]/.exec(patchedI);
+     ok(!!e, "E: the real patched Setup-window argument is extractable: " + (e ? e[1] : "no match"));
+     if (e) {
+-      const stubs = { JSON, [e[2]]: () => ({ launch: { status: "supported" } }) };
++      const feats = () => ({ launch: { status: "supported" } }), [obj, method] = e[2].split(".");
++      const stubs = { JSON, [obj]: method ? { [method]: feats } : feats };
+       const arg = (flag) => JSON.parse(evalWith(e[1], flag, stubs).slice("--desktop-features=".length));
+       ok(arg(true).cdbAllowNonAnthropicModels?.status === "supported" && arg(true).launch?.status === "supported", "E real: ON adds the switch to upstream's features");
+       ok(!("cdbAllowNonAnthropicModels" in arg(false)) && arg(false).launch?.status === "supported", "E real: OFF is upstream's features unchanged");
 diff --git a/scripts/tests/community/test-auto-archive-grace.mjs b/scripts/tests/community/test-auto-archive-grace.mjs
-index 2f1c5dc..1786bdd 100644
+index 321b788..ac78f37 100644
 --- a/scripts/tests/community/test-auto-archive-grace.mjs
 +++ b/scripts/tests/community/test-auto-archive-grace.mjs
 @@ -217,7 +217,7 @@ await test("injected: a null lookup between sweeps keeps the deadline, OPEN clea
@@ -1129,30 +1101,7 @@ index 2f1c5dc..1786bdd 100644
        assert.equal((await call("read")).minutes, 0);
        const json = path.join(userData, "claude-desktop-extra.json"), jsonc = path.join(userData, "claude-desktop-extra.jsonc");
        const unrelated = { autoFixTrustedAuthors: ["github.com/my-app[bot]"], other: true };
-@@ -297,17 +297,19 @@ const railFixture = [
- ].join("\n");
- // Since v6.28899.2 the PR bar row (jsxs / Fragment aliases) lives in its own
- // chunk; `row` is that chunk, written only when given.
--function runIon(notice, rail, row) {
-+// `sub` is the preference-subscriber chunk (Windows 7.37095.0), written only when given.
-+function runIon(notice, rail, row, sub) {
-   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "cdb-grace-ion-")), assets = path.join(dir, "assets/v1");
-   fs.mkdirSync(assets, { recursive: true });
-   const noticeFile = path.join(assets, "notice.js"), railFile = path.join(assets, "rail.js");
-   fs.writeFileSync(noticeFile, notice); fs.writeFileSync(railFile, rail);
-   if (row !== undefined) fs.writeFileSync(path.join(assets, "row.js"), row);
-+  if (sub !== undefined) fs.writeFileSync(path.join(assets, "sub.js"), sub);
-   const run = spawnSync(ionBinary, [dir], { encoding: "utf8" });
-   return { dir, noticeFile, railFile, run };
- }
--function checkIon(notice, rail, row) {
--  const first = runIon(notice, rail, row);
-+function checkIon(notice, rail, row, sub) {
-+  const first = runIon(notice, rail, row, sub);
-   try {
-     assert.equal(first.run.status, 0, first.run.stdout + first.run.stderr);
-     for (const file of [first.noticeFile, first.railFile]) execFileSync(process.execPath, ["--check", file]);
-@@ -376,6 +378,30 @@ await test("ion patch: PR bar row in its own chunk (v6.28899.2) resolves jsxs /
+@@ -377,6 +377,30 @@ await test("ion patch: PR bar row in its own chunk (v6.28899.2) resolves jsxs /
      finally { fs.rmSync(r.dir, { recursive: true, force: true }); }
    }
  });
@@ -1183,42 +1132,17 @@ index 2f1c5dc..1786bdd 100644
  await test("ion wrappers: the keep control is appended inside the rail's aside, ref/key kept; the notice wrapper passes hold and class", async () => {
    const out = checkIon(noticeFixture, railFixture);
    const ctx = { o: (type, props, key) => ({ type, props, key: key ?? null }), c: (type, props, key) => ({ type, props, key: key ?? null }),
-@@ -402,6 +428,8 @@ await test("ion wrappers: the keep control is appended inside the rail's aside,
+@@ -403,7 +427,8 @@ await test("ion wrappers: the keep control is appended inside the rail's aside,
  // directory or ion-dist.asar), else tmp/extract's resources/ion-dist.asar.
  const isRailChunk = buf => buf.includes('id:"environment",title:') && buf.includes('id:"pullRequests",title:') && buf.includes("outputsSession:");
  const isRowChunk = buf => buf.includes("repoKey:") && buf.includes("sessionRepo:") && buf.includes("isPrimary:");
-+// The patch's preference-subscriber anchor; Windows 7.37095.0 keeps it out of the notice chunk.
-+const isSubscriberChunk = buf => /\[[\w$]+,[\w$]+\]=[\w$]+\(\),[^;]*;return [^;]*;let [^;]*?ccAutoArchiveOnPrClose===!0\)\};return [^;]*?getPreferences[^;]*?,[\w$]+\([\w$]+,[\w$]+\),[\w$]+\}/.test(buf.toString("utf8"));
+-const isPrefChunk = buf => /\{0:[\w$]+,1:[\w$]+\}=[\w$]+\(\);return [\w$]+\(\(\)=>\{if\(![\w$]+\)return;let [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\(/.test(buf.toString("utf8"));
++// `var` in Windows 19.9903.1's ion-dist (`var t=e=>{n(e.ccAutoArchiveOnPrClose===!0)}`).
++const isPrefChunk = buf => /\{0:[\w$]+,1:[\w$]+\}=[\w$]+\(\);return [\w$]+\(\(\)=>\{if\(![\w$]+\)return;(?:let|var) [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\(/.test(buf.toString("utf8"));
  function readAsarChunks(file) {
    const fd = fs.openSync(file, "r"), found = {};
    try {
-@@ -415,6 +443,7 @@ function readAsarChunks(file) {
-       if (buf.includes(ION_TARGET)) found.notice = { name, buf };
-       if (isRailChunk(buf)) found.rail = { name, buf };
-       if (isRowChunk(buf)) found.row = { name, buf };
-+      if (isSubscriberChunk(buf)) found.sub = { name, buf };
-     }
-   } finally { fs.closeSync(fd); }
-   return found;
-@@ -431,6 +460,7 @@ function pristineIonChunks() {
-       if (buf.includes(ION_TARGET)) found.notice = { name, buf };
-       if (isRailChunk(buf)) found.rail = { name, buf };
-       if (isRowChunk(buf)) found.row = { name, buf };
-+      if (isSubscriberChunk(buf)) found.sub = { name, buf };
-     }
-     return found;
-   }
-@@ -442,7 +472,8 @@ function pristineIonChunks() {
-   else if (real.notice.buf.includes("__cdb") || real.rail.buf.includes("__cdb")) console.log("SKIP ion patch on the real chunks: " + real.from + " is already patched");
-   else await test(`ion patch: applies to the real pristine chunks (${real.notice.name}, ${real.rail.name}), node --check, idempotent`, async () => {
-     const row = real.row && real.row.name !== real.notice.name && real.row.name !== real.rail.name ? real.row.buf : undefined;
--    const out = checkIon(real.notice.buf, real.rail.buf, row);
-+    const sub = real.sub && ![real.notice.name, real.rail.name, real.row && real.row.name].includes(real.sub.name) ? real.sub.buf : undefined;
-+    const out = checkIon(real.notice.buf, real.rail.buf, row, sub);
-     for (const text of [out.notice, out.rail]) assert.equal(text.split("/*cdb-archive-grace-ui*/").length, 2);
-     assert.ok(out.notice.includes("function __cdbArchiveNativeNotice(") && out.rail.includes("function __cdbArchiveNativeRail("));
-   });
-@@ -595,14 +626,14 @@ const webMainSource = () => {
+@@ -600,14 +625,14 @@ const webMainSource = () => {
  };
  await test("web main: runs the page script on dom-ready in claude.ai pages only, linux only; refresh re-runs it", async () => {
    const code = webMainSource();
@@ -1253,7 +1177,7 @@ index e926faf..ca0926e 100644
    assert.equal(withSort("assignee = currentUser()", "updated"), "assignee = currentUser() ORDER BY updated DESC");
    assert.equal(withSort("assignee = currentUser()", "priority"), "assignee = currentUser() ORDER BY priority DESC, updated DESC");
 diff --git a/scripts/tests/community/test-jira-ipc.mjs b/scripts/tests/community/test-jira-ipc.mjs
-index dfa49bd..af35240 100644
+index a7012ab..30aa532 100644
 --- a/scripts/tests/community/test-jira-ipc.mjs
 +++ b/scripts/tests/community/test-jira-ipc.mjs
 @@ -233,8 +233,18 @@ try {
@@ -1277,7 +1201,7 @@ index dfa49bd..af35240 100644
    });
    await test("bridge: fixed jira channels, shaped arguments; preload: fixed methods", () => {
      const calls = []; let exposed = null;
-@@ -752,9 +762,11 @@ try {
+@@ -754,9 +764,11 @@ try {
    const RECT = { x: 260, y: 0, width: 940, height: 800 };
    const on = (w) => w.call("cdb-jira-pref:set", w.claude, { enabled: true });
  

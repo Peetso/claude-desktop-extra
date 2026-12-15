@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Build the portable Windows 11 package of claude-desktop-extra.
 #
-# Runs on Linux (CI or a dev box), like the other packages: downloads
+# Runs on Linux (CI or a dev box), like the other packages, and in Git Bash
+# on Windows (see "Host tools" below): downloads
 # Anthropic's official Windows build (the Squirrel .nupkg the official
 # installer fetches), verifies it against the RELEASES manifest, patches
 # app.asar with the Windows patch set (apply_patches.py --windows, from a copy
@@ -23,12 +24,15 @@
 # Needs: curl, unzip, zip, python3, node >= 24 (the bundle uses `await using`),
 # nim + the regex package (to compile the patches), and asar
 # (npm i -g @electron/asar; otherwise npx fetches @electron/asar@3.4.1).
+# In Git Bash on Windows: zip may be missing (scripts/windows/zip_tree.py
+# stands in), make may be mingw32-make, python3 may be `python`; set TMPDIR
+# to a short folder (e.g. C:/cdbt) to stay clear of the 260-character path
+# limit.
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
-PKG_DIR="$REPO_DIR/packaging/windows"
 BASE_URL="https://downloads.claude.ai/releases/win32"
 
 ARCH="x64"
@@ -52,16 +56,61 @@ while [ $# -gt 0 ]; do
         --sha1=*) SHA1="${1#*=}"; shift ;;
         --out) OUT_DIR="${2:?}"; shift 2 ;;
         --out=*) OUT_DIR="${1#*=}"; shift ;;
-        -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,31p' "$0"; exit 0 ;;
         *) die "unknown argument: $1" ;;
     esac
 done
 
 case "$ARCH" in x64|arm64) ;; *) die "--arch must be x64 or arm64" ;; esac
 
-for dep in curl unzip zip python3 node; do
+# ---------------------------------------------------------------------------
+# Host tools. The same steps run on Linux and in Git Bash (MSYS) on Windows;
+# only the way each tool is found differs.
+# ---------------------------------------------------------------------------
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) HOST_WINDOWS=1 ;;
+    *) HOST_WINDOWS=0 ;;
+esac
+
+for dep in curl unzip node; do
     command -v "$dep" >/dev/null || die "$dep is required"
 done
+# python3: the first interpreter that runs (on Windows `python3` can be the
+# Microsoft Store stub, which exits with an error). The scripts need 3.10.
+PYTHON=""
+for cand in ${PYTHON3:+"$PYTHON3"} python3 python; do
+    command -v "$cand" >/dev/null || continue
+    "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1 || continue
+    PYTHON="$cand"
+    break
+done
+[ -n "$PYTHON" ] || die "python3 (3.10 or newer) is required"
+if [ "$HOST_WINDOWS" = 1 ]; then
+    # Windows Python writes CRLF and the ANSI code page to a pipe, and reads
+    # files in that code page: UTF-8 mode, and the CRs dropped from what the
+    # script reads back (fuses, records, the patch set, file lists).
+    export PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+    py() { "$PYTHON" "$@" | tr -d '\r'; }
+else
+    py() { "$PYTHON" "$@"; }
+fi
+MAKE_CMD=""
+for cand in make mingw32-make; do
+    command -v "$cand" >/dev/null && { MAKE_CMD="$cand"; break; }
+done
+[ -n "$MAKE_CMD" ] || die "make (or mingw32-make) is required"
+JOBS="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+# zip -qr -X [-n EXT] OUT ENTRY..., run in DIR. Without a zip binary,
+# zip_tree.py writes the same layout and reads the archive back.
+zip_tree() {
+    local out="$1" dir="$2" store="$3"
+    shift 3
+    if command -v zip >/dev/null; then
+        ( cd "$dir" && zip -qr -X ${store:+-n "$store"} "$out" "$@" )
+    else
+        "$PYTHON" -I "$SCRIPT_DIR/zip_tree.py" ${store:+--store "$store"} "$out" "$dir" "$@"
+    fi
+}
 node -e 'new Function("async function f(){await using x=null}")' 2>/dev/null ||
     die "node $(node --version) cannot parse the bundle (it uses \`await using\`): Node 24 or newer is needed"
 if command -v asar >/dev/null; then
@@ -72,6 +121,16 @@ fi
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/cdb-windows.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
+if [ "$HOST_WINDOWS" = 1 ]; then
+    # The deepest staged files sit about 190 characters below $WORK (the app's
+    # own paths are capped at MAX_REL_PATH=150 below nupkg/lib/net45/, and the
+    # extracted asar adds its node_modules): a work folder longer than 60
+    # characters can cross Windows' 260-character limit for the tools that
+    # do not opt into long paths.
+    work_native="$(cd "$WORK" && { pwd -W 2>/dev/null || pwd; })"
+    [ "${#work_native}" -le 60 ] ||
+        die "work folder $work_native is ${#work_native} characters long (at most 60 on Windows): set TMPDIR to a short folder, e.g. TMPDIR=C:/cdbt"
+fi
 
 # ---------------------------------------------------------------------------
 # 1. The official package, verified
@@ -110,15 +169,22 @@ log "Verified SHA1 $got_sha1 (version $VERSION)"
 # ---------------------------------------------------------------------------
 # 2. Unpack the app and its asar
 # ---------------------------------------------------------------------------
-unzip -q "$WORK/claude.nupkg" 'lib/net45/*' -d "$WORK/nupkg"
+# `**`, not `*`: an unzip built with WILD_STOP_AT_DIR (MSYS's, in Git Bash)
+# stops `*` at a slash and would leave out resources/ and locales/. The
+# extract is then checked against the archive's own file list.
+unzip -q "$WORK/claude.nupkg" 'lib/net45/**' -d "$WORK/nupkg"
 APP_TREE="$WORK/nupkg/lib/net45"
+want_files="$(unzip -Z1 "$WORK/claude.nupkg" | grep -c '^lib/net45/.*[^/]$' || true)"
+got_files="$(find "$APP_TREE" -type f | wc -l)"
+[ "$want_files" -gt 0 ] && [ "$got_files" -eq "$want_files" ] ||
+    die "the extract holds $got_files of the package's $want_files lib/net45/ files"
 RES="$APP_TREE/resources"
 [ -f "$APP_TREE/claude.exe" ] && [ -f "$RES/app.asar" ] || die "not a Claude Desktop package: claude.exe or resources/app.asar missing"
 cp "$RES/app.asar" "$WORK/original.asar"
 
-FUSES="$(python3 -I "$SCRIPT_DIR/asar_integrity.py" fuses "$APP_TREE/claude.exe")" || die "cannot read claude.exe's fuses"
+FUSES="$(py -I "$SCRIPT_DIR/asar_integrity.py" fuses "$APP_TREE/claude.exe")" || die "cannot read claude.exe's fuses"
 log "Fuses: $(tr '\n' ' ' <<< "$FUSES")"
-python3 -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/original.asar" > "$WORK/unpacked.before"
+py -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/original.asar" > "$WORK/unpacked.before"
 
 mkdir -p "$WORK/app"
 ( cd "$RES" && "${ASAR[@]}" extract app.asar "$WORK/app/app.asar.contents" )
@@ -130,7 +196,7 @@ mkdir -p "$WORK/app"
 SRC="$WORK/src"
 "$SCRIPT_DIR/prepare-sources.sh" "$SRC"
 log "Compiling patches"
-make -C "$SRC/patches" -j"$(nproc)" >/dev/null
+"$MAKE_CMD" -C "$SRC/patches" -j"$JOBS" >/dev/null
 
 # ion-dist (the third-party inference setup window) is not inside app.asar:
 # its `@patch-type: nim-dir` patches run on a folder, as in
@@ -168,7 +234,7 @@ WINDOWS_ION_PATCHES=(community/add_feature_allow_non_anthropic_models_ion commun
 # folder holding only the Windows set and the Windows ion patch: it probes
 # every patch it finds there.
 log "Probing the Windows patch set for patches upstream absorbed"
-win_set="$(python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import apply_patches as ap; print("\n".join(ap.WINDOWS_PATCH_SET))' "$SRC/scripts")" ||
+win_set="$(py -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import apply_patches as ap; print("\n".join(ap.WINDOWS_PATCH_SET))' "$SRC/scripts")" ||
     die "cannot read WINDOWS_PATCH_SET from apply_patches.py"
 PROBE="$WORK/probe-patches"
 mkdir -p "$PROBE/linux" "$PROBE/core" "$PROBE/community"
@@ -187,12 +253,12 @@ for p in "${WINDOWS_ION_PATCHES[@]}"; do
     probed=$((probed + 1))
 done
 [ "$probed" -gt 1 ] || die "the absorption probe got no patches"
-python3 "$SRC/scripts/check-upstream-absorbed.py" --patches "$PROBE" "$WORK/app/app.asar.contents" "$ION_DIR" ||
+py "$SRC/scripts/check-upstream-absorbed.py" --patches "$PROBE" "$WORK/app/app.asar.contents" "$ION_DIR" ||
     die "absorption probe failed on the Windows set ($probed patches) - see AGENTS.md Rule 4: audit the patch it names against the Windows bundle"
 rm -rf "$PROBE"
 
 log "Applying the Windows patch set"
-python3 "$SRC/scripts/apply_patches.py" --windows "$SRC/patches" "$WORK/app"
+py "$SRC/scripts/apply_patches.py" --windows "$SRC/patches" "$WORK/app"
 
 for p in "${WINDOWS_ION_PATCHES[@]}"; do
     grep -q '^# @patch-type: nim-dir$' "$SRC/patches/$p.nim" || die "$p is not a nim-dir patch"
@@ -204,8 +270,14 @@ if [ "$ION_FORMAT" = asar ]; then
     "${ASAR[@]}" pack "$ION_DIR" "$WORK/ion-dist.asar"
     # Read it back: every staged file packed (`asar list --is-pack` prints
     # "pack   : /path" or "unpack : /path"), none unpacked, index.html there.
+    # On Windows asar prints the paths with backslashes ("pack   : \index.html"):
+    # they are turned into slashes there, so the list compares with find's.
     "${ASAR[@]}" list --is-pack "$WORK/ion-dist.asar" > "$WORK/ion-dist.list" ||
         die "the repacked ion-dist.asar does not read back"
+    if [ "$HOST_WINDOWS" = 1 ]; then
+        tr -d '\r' < "$WORK/ion-dist.list" | tr '\\' '/' > "$WORK/ion-dist.list.tmp" &&
+            mv -f "$WORK/ion-dist.list.tmp" "$WORK/ion-dist.list"
+    fi
     if grep -q '^unpack ' "$WORK/ion-dist.list"; then die "the repacked ion-dist.asar flags unpacked files"; fi
     grep -qx 'pack *: /index.html' "$WORK/ion-dist.list" || die "the repacked ion-dist.asar has no /index.html"
     missing="$(LC_ALL=C comm -23 \
@@ -233,46 +305,51 @@ rm -rf "$WORK/app/app.asar.contents/compile-cache"
 # ---------------------------------------------------------------------------
 log "Repacking app.asar"
 ( cd "$WORK/app" && "${ASAR[@]}" pack app.asar.contents app.asar --unpack "{**/*.node,**/*.dll,**/*.exe}" )
-python3 -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/app/app.asar" > "$WORK/unpacked.after"
+py -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/app/app.asar" > "$WORK/unpacked.after"
 diff -u "$WORK/unpacked.before" "$WORK/unpacked.after" >&2 ||
     die "the repacked asar unpacks a different set of files than the official one"
 # Electron also checks every file it reads from a checked archive against its
-# block hashes, so each file entry must carry them.
+# block hashes, so each file entry must carry them. The header goes through a
+# file: node on Windows cannot open bash's /dev/fd process substitutions.
 block_integrity() {
+    py -I -c 'import sys,struct;f=open(sys.argv[1],"rb");_,_,_,n=struct.unpack("<4I",f.read(16));sys.stdout.write(f.read(n).decode())' "$1" > "$WORK/asar-header.json" ||
+        return 1
     node -e '
       const h = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
       let n = 0, missing = 0;
       (function walk(d) { for (const e of Object.values(d.files || {})) {
         if (e.files) walk(e); else if (!e.unpacked && !e.link) { n++; if (!e.integrity || !e.integrity.hash) missing++; } } })(h);
       if (!n || missing) { console.error("integrity blocks missing on " + missing + " of " + n + " files"); process.exit(1); }
-    ' <(python3 -I -c 'import sys,struct;f=open(sys.argv[1],"rb");_,_,_,n=struct.unpack("<4I",f.read(16));sys.stdout.write(f.read(n).decode())' "$1")
+    ' "$WORK/asar-header.json"
 }
 block_integrity "$WORK/app/app.asar" || die "the repacked asar has no per-file integrity"
 
 rm -rf "$RES/app.asar" "$RES/app.asar.unpacked"
 mv "$WORK/app/app.asar" "$RES/app.asar"
 mv "$WORK/app/app.asar.unpacked" "$RES/app.asar.unpacked"
-python3 -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" "$WORK/original.asar" "$RES/app.asar"
+py -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" "$WORK/original.asar" "$RES/app.asar"
 # With the fuse on, Electron also aborts when it opens any other archive below
 # the exe's folder that has no record or a stale one (it matches the record
 # names lowercased). A repacked ion-dist.asar needs its record rewritten too,
 # under the exe's own spelling of the name.
-records="$(python3 -I "$SCRIPT_DIR/asar_integrity.py" records "$APP_TREE/claude.exe")" ||
+records="$(py -I "$SCRIPT_DIR/asar_integrity.py" records "$APP_TREE/claude.exe")" ||
     die "cannot read claude.exe's integrity records"
 log "claude.exe integrity records: $(tr '\n' ' ' <<< "$records")"
 if [ "$ION_FORMAT" = asar ]; then
-    ion_rec="$(grep -ixF 'ion-dist.asar' <<< "$records" || true)"
+    # Case-blind exact match (Electron lowercases the names). awk, not grep
+    # -ixF: Git for Windows' grep 3.0 aborts on -i with -F.
+    ion_rec="$(awk 'tolower($0) == "ion-dist.asar"' <<< "$records")"
     if [ -n "$ion_rec" ]; then
         [ "$(wc -l <<< "$ion_rec")" -eq 1 ] || die "claude.exe has several integrity records for ion-dist.asar"
         block_integrity "$ION_ASAR" || die "the repacked ion-dist.asar has no per-file integrity"
-        python3 -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" \
+        py -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" \
             "$WORK/original-ion-dist.asar" "$ION_ASAR" "$ion_rec"
     elif grep -qx 'EnableEmbeddedAsarIntegrityValidation=1' <<< "$FUSES"; then
         die "claude.exe has no integrity record for resources\\ion-dist.asar, but with its integrity fuse on Electron aborts on an archive without one - re-audit the package"
     fi
 fi
 # End state: every record names the header hash of the archive it is for.
-python3 -I "$SCRIPT_DIR/asar_integrity.py" verify "$APP_TREE/claude.exe" "$APP_TREE"
+py -I "$SCRIPT_DIR/asar_integrity.py" verify "$APP_TREE/claude.exe" "$APP_TREE"
 
 # The Squirrel updater and its shortcut stub only work inside Squirrel's own
 # install layout; this build is portable.
@@ -297,8 +374,13 @@ longest="$(cd "$APP_TREE" && find . -type f | sed 's|^\./||' \
     | awk 'length($0) > n { n = length($0); p = $0 } END { print n "\t" p }')"
 [ "${longest%%$'\t'*}" -le "$MAX_REL_PATH" ] \
     || die "app path longer than $MAX_REL_PATH characters, too close to Windows' path limit: ${longest#*$'\t'}"
-( cd "$APP_TREE" && zip -qr -X "$STAGE/app.zip" . )
+zip_tree "$STAGE/app.zip" "$APP_TREE" "" .
 rm -rf "$APP_TREE"
+# From the prepared sources: git's bytes (the .ps1 and the README as
+# committed, LF; Install.cmd committed with CRLF), the same on every host - a
+# core.autocrlf=true checkout has CRLF working files, and the README would get
+# a doubled CR.
+PKG_DIR="$SRC/packaging/windows"
 cp "$PKG_DIR/Install-ClaudeExtra.ps1" "$PKG_DIR/Install.cmd" "$STAGE/"
 sed 's/$/\r/' "$PKG_DIR/README-Windows.txt" > "$STAGE/README-Windows.txt"
 {
@@ -314,6 +396,6 @@ OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 ZIP="$OUT_DIR/$NAME.zip"
 rm -f "$ZIP"
 # -n .zip: app.zip is already compressed; store it as is.
-( cd "$WORK" && zip -qr -X -n .zip "$ZIP" "$NAME" )
+zip_tree "$ZIP" "$WORK" .zip "$NAME"
 ( cd "$OUT_DIR" && sha256sum "$NAME.zip" > "$NAME.zip.sha256" )
 log "Built $ZIP ($(du -h "$ZIP" | cut -f1))"
