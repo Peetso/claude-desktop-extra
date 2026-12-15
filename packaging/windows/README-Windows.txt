@@ -42,6 +42,19 @@ If the official Claude app is installed too, quit it before starting this one:
 the default profile shares its data folder (%APPDATA%\Claude), so you stay
 signed in, but only one of the two can run at a time.
 
+The official app from Anthropic's Windows installer (Microsoft Store / MSIX
+package) keeps its data elsewhere (%LOCALAPPDATA%\Claude-Data\claude_<id>),
+so its local sessions, projects and scheduled tasks are not in this build.
+To use that data here:
+
+  Install.cmd -ShareOfficialData     "Claude (Extra)" opens the official
+                                     app's data (and its Claude Code folder)
+  Install.cmd -SeparateData          back to this build's own data
+
+Only one of the two apps can have that data open: quit one (tray icon >
+Quit) before starting the other; the second one quits at start otherwise.
+Cowork sessions are listed but still run only in the official app.
+
 
 Profiles
 --------

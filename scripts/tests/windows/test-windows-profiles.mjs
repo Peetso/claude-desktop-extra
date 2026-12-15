@@ -99,6 +99,17 @@ for (const [label, argv, env] of [
      "the log lands in the profile's own logs folder, early lines included");
 }
 
+// --- "official": the official app's data, Claude Code's default folder -------
+{
+  const r = run(["--profile=official"]);
+  ok(r.g.__cdbWinProfileDir === join(APPDATA, "Claude-official") && r.paths.userData === join(APPDATA, "Claude-official"),
+     "official: userData is the %APPDATA%\\Claude-official link");
+  ok(!("CLAUDE_CONFIG_DIR" in r.env) && r.env.CLAUDE_PROFILE === "official",
+     "official: Claude Code keeps its default folder (shared with the official app)");
+  const r2 = run(["--profile=official"], { CLAUDE_CONFIG_DIR: "D:\\cc" });
+  ok(r2.env.CLAUDE_CONFIG_DIR === "D:\\cc", "official: a Claude Code folder the user set is kept");
+}
+
 // --- a bad name never falls back to the default account ----------------------
 for (const bad of ["../x", "a b", "x".repeat(65)]) {
   const r = run(["--profile=" + bad]);

@@ -29,6 +29,8 @@ To update, install the next zip the same way; data and sign-in are kept. The app
 
 **With the official app installed too:** the default profile uses the same data folder (`%APPDATA%\Claude`), so you stay signed in, but only one of the two runs at a time - quit the official app first. Sign-in links (`claude://`) may open either app; quit the one you are not signing in to.
 
+**Sharing the Microsoft Store (MSIX) app's data:** Anthropic's installer keeps the official app's data in `%LOCALAPPDATA%\Claude-Data\claude_<id>`, so its local sessions, local projects and scheduled tasks do not show in this build. `Install.cmd -ShareOfficialData` links `%APPDATA%\Claude-official` to that folder and makes **Claude (Extra)** start profile `official`; that profile keeps Claude Code's default folder (`%USERPROFILE%\.claude`), the one the official app uses. The two apps cannot have the folder open together: the app locks it (`lockfile`, opened without sharing), and the lock holds through the link, so the second app quits at start. Local items do not sync between running apps; switch by quitting one. `Install.cmd -SeparateData` removes the link (never the data) and points the shortcut back at the build's own folder. Cowork sessions are listed but still run only in the official app.
+
 ## Code signing
 
 Anthropic signs `claude.exe`. The build has to change it (see [How it is built](#how-it-is-built)), so its signature no longer verifies, and the build is not signed by anyone else. What that means:
