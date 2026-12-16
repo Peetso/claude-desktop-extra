@@ -102,10 +102,10 @@ index 3214c79..93578a6 100644
      // pathological; spaces are deliberately ALLOWED, because "my notes.md" is an
      // ordinary tracked file and rejecting it would drop that one file back to the
 diff --git a/js/extra_settings_main.js b/js/extra_settings_main.js
-index 38c79d5..77757a2 100644
+index 4e9ba6d..bf0cd58 100644
 --- a/js/extra_settings_main.js
 +++ b/js/extra_settings_main.js
-@@ -477,7 +477,7 @@
+@@ -556,7 +556,7 @@
      var value = __cdbEx_readFileKey(p.json, __cdbEx_AAG_KEY);
      return { value: __cdbEx_aagValid(value) ? value : 0, locked: false, warning: warning };
    }
@@ -114,7 +114,7 @@ index 38c79d5..77757a2 100644
      globalThis.__cdbAutoArchiveMergeDelayMinutes = function () { return __cdbEx_aagPref().value; };
    }
  
-@@ -661,6 +661,8 @@
+@@ -740,6 +740,8 @@
    function __cdbEx_3pDir() {
      var ud = _app.getPath("userData");
      if (process.env.CLAUDE_USER_DATA_DIR) return ud;
@@ -123,8 +123,8 @@ index 38c79d5..77757a2 100644
      return /-3p$/.test(ud) ? ud : ud + "-3p";
    }
  
-@@ -4779,8 +4781,6 @@
-         __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Auto-fix author option is Linux only" }; };
+@@ -5035,8 +5037,6 @@
+         __cdbEx_handlers[ch] = function () { return { ok: false, error: "Code session instructions are Linux only" }; };
        } else if (ch.indexOf("cdb-tray:") === 0) {
          __cdbEx_handlers[ch] = function () { return { ok: false, error: "the tray icon switch is Linux only" }; };
 -      } else if (ch.indexOf("cdb-archive-grace:") === 0) {
@@ -133,7 +133,7 @@ index 38c79d5..77757a2 100644
          __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Auto-fix ready-to-merge wake is Linux only" }; };
        } else if (ch.indexOf("cdb-session-start:") === 0) {
 diff --git a/js/extra_settings_page.js b/js/extra_settings_page.js
-index b4617f4..a2fa28a 100644
+index 167211d..34bc6a9 100644
 --- a/js/extra_settings_page.js
 +++ b/js/extra_settings_page.js
 @@ -588,12 +588,12 @@
@@ -155,7 +155,7 @@ index b4617f4..a2fa28a 100644
    if (/^Win/.test((typeof navigator !== "undefined" && navigator.platform) || "")) {
      NAV_ITEMS = NAV_ITEMS.filter(function (it) { return WINDOWS_NAV[it.kind] === true; });
    }
-@@ -3077,8 +3077,8 @@
+@@ -3202,8 +3202,8 @@
    function restartButton() {
      var restart = el("button", "cdbx-btn", "Restart now");
      restart.type = "button";
@@ -166,7 +166,7 @@ index b4617f4..a2fa28a 100644
      restart.addEventListener("click", function () {
        restart.disabled = true;
        restart.textContent = "Restarting...";
-@@ -4281,6 +4281,28 @@
+@@ -4434,6 +4434,28 @@
        renderCuEscapeAbortRow
      ] }
    ];
@@ -195,25 +195,25 @@ index b4617f4..a2fa28a 100644
  
    function renderFeatures(panel, target) {
      clear(panel);
-@@ -4730,7 +4752,7 @@
- 
+@@ -5046,7 +5068,7 @@
+       host.appendChild(rcRow);
  
        var files = el("div", "cdbx-note cdbx-models-files",
 -        "Keys are stored in " + (st.paths && st.paths.secrets) + " (0600), never in the files below. " +
 +        "Keys are stored in " + (st.paths && st.paths.secrets) + " (in your user profile), never in the files below. " +
-         "Routing changes (a key, a model, a provider) reach open sessions at once through " + (st.paths && st.paths.routes) +
-         ". New models show in the picker after the Code tab reloads. Sub-agent types, the default sub-agent " +
+         "Routing changes (a key, a model, a provider) reach open sessions at once. " +
+         "New models show in the picker after the Code tab reloads. Sub-agent types, the default sub-agent " +
          "model, the small/fast model and the system-prompt line are handed to each session as it opens. A " +
-@@ -5048,7 +5070,7 @@
-       var url = field(form, "Base URL", input("text", existing ? existing.baseUrl : "", "https://api.example.com/anthropic"),
-         "The Anthropic-compatible endpoint; /v1/messages is appended.");
-       var key = field(form, "API key", input("password", "", existing && existing.keyOk ? "stored - type to replace" : "API key"),
+@@ -5369,7 +5391,7 @@
+       var keyStored = !!(existing && existing.keyOk && existing.keySource !== "none");
+       var key = field(form, "API key", input("password", "", keyStored ? "stored - type to replace"
+           : existing && existing.noKey ? "none needed - type one only if the endpoint wants it" : "API key"),
 -        "Stored in a 0600 file in this profile, never shown again, sent only to that endpoint.");
 +        "Stored in a file in this profile, never shown again, sent only to that endpoint.");
-       var modelsUrl = field(form, "Models list URL", input("text", existing ? existing.modelsUrl || "" : "", "optional - found automatically"),
-         "Where the provider lists its models (GET, OpenAI or Anthropic shape), on the base URL's host - the key " +
-         "goes nowhere else. Left empty, fetch models tries the preset's address, then <base URL>/v1/models, " +
-@@ -5554,9 +5576,8 @@
+       var noKey = field(form, "This endpoint needs no API key", checkbox(!!(existing && existing.noKey)),
+         "On for a server that takes requests without a key (Ollama and other local servers): no key is sent and " +
+         "none is asked for. A key typed above is still stored and sent.");
+@@ -5895,9 +5917,8 @@
      var notice = el("div", "cdbx-notice");
      notice.appendChild(el("div", "cdbx-notice-title", "Changes here require a restart of Claude Desktop"));
      notice.appendChild(el("div", "cdbx-notice-body",
@@ -225,7 +225,7 @@ index b4617f4..a2fa28a 100644
      var restart = restartButton();
      notice.appendChild(restart);
      panel.appendChild(notice);
-@@ -7072,6 +7093,15 @@
+@@ -7466,6 +7487,15 @@
      }
    };
  
@@ -240,8 +240,8 @@ index b4617f4..a2fa28a 100644
 +
    var EXTRA_SEARCH_STATIC = [
      // Community Features - Code
-     { kind: "features", title: "Panel tabs", rowTitle: "Panel tabs",
-@@ -7341,6 +7371,7 @@
+     { kind: "features", title: "Sessions in the sidebar", rowTitle: "Sessions in the sidebar",
+@@ -7739,6 +7769,7 @@
      for (var j = 0; j < EXTRA_SEARCH_STATIC.length; j++) {
        var item = EXTRA_SEARCH_STATIC[j];
        if (!kinds[item.kind]) continue;
@@ -465,7 +465,7 @@ index 7f8b2ec..e944ca0 100644
    globalThis.__cdbTranscriptLimitsMain = true;
  
 diff --git a/patches/Makefile b/patches/Makefile
-index f09f30f..3b05f00 100644
+index f83323e..4294570 100644
 --- a/patches/Makefile
 +++ b/patches/Makefile
 @@ -1,9 +1,10 @@
@@ -517,7 +517,7 @@ index f09f30f..3b05f00 100644
  
  # JS snippets shared between patches. Nim embeds them via staticRead,
  # so a change to the .js forces a rebuild of the binary.
-@@ -206,5 +222,11 @@ community/add_feature_jira_tracker: \
+@@ -217,5 +233,11 @@ community/add_feature_jira_tracker: \
    ../js/jira_tracker_web_page.js
  
  
@@ -531,10 +531,10 @@ index f09f30f..3b05f00 100644
 -	@rm -rf $(BINS) .nimcache
 +	@rm -rf $(BINS) $(addsuffix $(EXE),$(if $(EXE),$(BINS))) .nimcache
 diff --git a/patches/community/add_feature_allow_non_anthropic_models.nim b/patches/community/add_feature_allow_non_anthropic_models.nim
-index 051b5ac..18e4cb3 100644
+index 1516688..f12d969 100644
 --- a/patches/community/add_feature_allow_non_anthropic_models.nim
 +++ b/patches/community/add_feature_allow_non_anthropic_models.nim
-@@ -81,9 +81,12 @@ proc apply*(input: string): string =
+@@ -81,6 +81,9 @@ proc apply*(input: string): string =
    verifyDiscoveryPrecondition(result)
  
    # E. setup-window signal for the ion-dist half
@@ -543,13 +543,9 @@ index 051b5ac..18e4cb3 100644
 +  # (`...stringify(v3o.supportedFeatures())`).
    var n = 0
    result = result.replace(
--    re2"""(defaultMessage:["`]Configure Third-Party Inference\\u2026["`],id:["`][^"`]{1,40}["`][}]\),webPreferences:[{]preload:[^{}]{0,100}?mainView\.js["`]\),(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[`--desktop-features=\$[{]JSON\.stringify\()([\w$]+\(\))(\)[}]`\][}])""",
-+    re2"""(defaultMessage:["`]Configure Third-Party Inference\\u2026["`],id:["`][^"`]{1,40}["`][}]\),webPreferences:[{]preload:[^{}]{0,100}?mainView\.js["`]\),(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[`--desktop-features=\$[{]JSON\.stringify\()((?:[\w$]+\.)?[\w$]+\(\))(\)[}]`\][}])""",
-     proc(m: RegexMatch2, s: string): string =
-       inc n
-       let feats = s[m.group(1)]
+     re2"""(defaultMessage:["`]Configure Third-Party Inference\\u2026["`],id:["`][^"`]{1,40}["`][}]\),webPreferences:[{]preload:[^{}]{0,100}?mainView\.js["`]\),(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[`--desktop-features=\$[{]JSON\.stringify\()([\w$]+(?:\.[\w$]+)*\(\))(\)[}]`\][}])""",
 diff --git a/patches/community/add_feature_auto_archive_grace.nim b/patches/community/add_feature_auto_archive_grace.nim
-index 60c0269..9f755ba 100644
+index 475f22b..ba1d292 100644
 --- a/patches/community/add_feature_auto_archive_grace.nim
 +++ b/patches/community/add_feature_auto_archive_grace.nim
 @@ -92,17 +92,17 @@ proc apply*(input: string): string =
@@ -583,7 +579,7 @@ index 60c0269..9f755ba 100644
      kicked &
      ")}finally{__cdbOwn&&!this.sweeping&&await this.__cdbGrace().reconcileAll()}}async __cdbOriginalArchiveSweep(" &
      kicked & "=!1){"
-@@ -121,14 +121,18 @@ proc apply*(input: string): string =
+@@ -121,12 +121,16 @@ proc apply*(input: string): string =
      "confirmed-reopen",
    )
    let cancel =
@@ -599,59 +595,13 @@ index 60c0269..9f755ba 100644
 +  # calls a module function over the session list instead:
 +  #   let v=await i.n(t.o,[a],{timeoutMs:p,classifyDirt:!0})
    let lateTail =
--    re2"let [\w$]+=await [\w$]+\.(?:assessRemoval|inspectSessionWorktree)\("
-+    re2"let [\w$]+=await (?:[\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(|[\w$]+\.[\w$]+\([\w$]+\.[\w$]+,\[[\w$]+\],\{timeoutMs:[\w$]+,classifyDirt:!0\}\))"
+     re2"let [\w$]+=await [\w$]+\.(?:(?:assessRemoval|inspectSessionWorktree)\(|[\w$]+\([\w$]+\.[\w$]+,\[[\w$]+\],\{timeoutMs:[\w$]+,classifyDirt:!0\}\))"
    let observeTail = re2"\}let [\w$]+=this\.holdReason\("
- 
-   proc followedBy(s, injected: string, tail: Regex2): bool =
-@@ -207,7 +211,7 @@ proc apply*(input: string): string =
-   # G: an unconfirmed close is gated only after upstream confirmed it
-   result = once(
-     result,
--    re2"this\.noPrAnswer\.delete\([\w$]+\.sessionId\)\}\}let [\w$]+=await [\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(",
-+    re2"this\.noPrAnswer\.delete\([\w$]+\.sessionId\)\}\}let [\w$]+=await (?:[\w$]+\.(?:assessRemoval|inspectSessionWorktree)\(|[\w$]+\.[\w$]+\([\w$]+\.[\w$]+,\[[\w$]+\],\{timeoutMs:[\w$]+,classifyDirt:!0\}\))",
-     proc(m: RegexMatch2, s: string): string =
-       let text = s[m.boundaries]
-       let cut = text.find("}}") + 2
 diff --git a/patches/community/add_feature_auto_archive_grace_ion.nim b/patches/community/add_feature_auto_archive_grace_ion.nim
-index 3cdc2dc..4eb9e17 100644
+index 0997a71..a83bf26 100644
 --- a/patches/community/add_feature_auto_archive_grace_ion.nim
 +++ b/patches/community/add_feature_auto_archive_grace_ion.nim
-@@ -60,23 +60,56 @@ proc vendorImports(
-         parts[0]
-     result.byExport[exported] = local
-     result.byLocal[local] = exported
-+  # Windows 19.9903.1's ion-dist re-binds imports right after the import
-+  # statements, in one `var` list of plain `local=import` pairs:
-+  #   import{...,Zt,...}from"./vendor-frame-WkS21xod.js";...;var It=gl,...,_v=Zt,...;
-+  # A name bound there to a vendor-frame import stands for that export too.
-+  # Only that one statement counts, and only when every entry is a plain pair.
-+  # The import statements run on from the vendor-frame one (some chunks start
-+  # with Vite's `const __vite__mapDeps=...;` before their imports).
-+  var pos = m.boundaries.a
-+  while s.continuesWith("import", pos):
-+    let semi = s.find(';', pos)
-+    if semi < 0:
-+      break
-+    pos = semi + 1
-+  if pos > m.boundaries.a and s.continuesWith("var ", pos):
-+    let semi = s.find(';', pos)
-+    if semi > 0:
-+      var pairs: seq[(string, string)] = @[]
-+      var plain = true
-+      for entry in s[pos + 4 ..< semi].split(','):
-+        var m: RegexMatch2
-+        if entry.match(re2"""([\w$]+)=([\w$]+)""", m):
-+          pairs.add((entry[m.group(0)], entry[m.group(1)]))
-+        else:
-+          plain = false
-+          break
-+      if plain:
-+        for (alias, target) in pairs:
-+          if target in result.byLocal and alias notin result.byLocal:
-+            result.byLocal[alias] = result.byLocal[target]
- 
- type Aliases = object
+@@ -73,6 +73,10 @@ type Aliases = object
    vendor: string
    exports: array[5, string] # in `placeholders` order
  
@@ -662,39 +612,16 @@ index 3cdc2dc..4eb9e17 100644
  const subOldRe =
    re2"""\[[\w$]+,[\w$]+\]=([\w$]+)\(\),[^;]*;return [^;]*;let [^;]*?ccAutoArchiveOnPrClose===!0\)\};return [^;]*?getPreferences[^;]*?,([\w$]+)\([\w$]+,[\w$]+\),[\w$]+\}"""
  const subNewRe =
--  re2"""\{0:[\w$]+,1:[\w$]+\}=([\w$]+)\(\);return ([\w$]+)\(\(\)=>\{if\(![\w$]+\)return;let [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\([\w$]+,[\w$]+\),[\w$]+\([\w$]+\)\},[\w$]+\([\w$]+\)\),[\w$]+\}"""
-+  re2"""\{0:[\w$]+,1:[\w$]+\}=([\w$]+)\(\);return ([\w$]+)\(\(\)=>\{if\(![\w$]+\)return;(?:let|var) [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\([\w$]+,[\w$]+\),[\w$]+\([\w$]+\)\},[\w$]+\([\w$]+\)\),[\w$]+\}"""
- const divRe =
-   re2"""([\w$]+)\("div",\{role:"status","aria-live":"polite","data-find-omitted":"",className:(`[^`]*`|"[^"]*"),children:([^}]+)\}\)"""
+@@ -82,7 +86,7 @@ const divRe =
  const onscreenRe =
    re2"""if\([\w$]+!==void 0&&[\w$]+\([\w$]+\)\)return [^;]*?([\w$]+)\([\w$]+,\{sessionRef:[\w$]+\}\)"""
  const rowOldRe =
 -  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{let [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?([\w$]+)\(([\w$]+),\{children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)\):[\w$]+\[\d+\]\}"""
 +  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?([\w$]+)\(([\w$]+),\{children:\[[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\]\}\)\):[\w$]+\[\d+\]\}"""
  const rowNewRe =
--  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{let [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?[\w$]+\(([\w$]+),[\w$]+\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\)\)\}"""
-+  re2"""function [\w$]+\([\w$]+,[\w$]+\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?[\w$]+\(([\w$]+),[\w$]+\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\)\)\}"""
+   re2"""function [\w$]+\([\w$]+,[\w$]+\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{repoKey:[\w$]+,sessionRef:[\w$]+,sessionRepo:[\w$]+,(?:sessionRepos:[\w$]+,)?isPrimary:[\w$]+,[\s\S]*?[\w$]+\(([\w$]+),[\w$]+\([\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+,[\w$]+\)\)\)\}"""
  
- proc resolveAliases(pref, notice, row: string): Aliases =
-   let subOld = pref.findAll(subOldRe)
-@@ -191,7 +224,7 @@ proc restoreRail(s: string): string =
- proc applyNotice(s: string, aliases: Aliases): string =
-   let site = unique(
-     s,
--    re2"""function ([\w$]+)\(([\w$]+)\)\{let [\w$]+=[\w$]+\(\d+\),\{hold:[\w$]+,sessionRef:[\w$]+\}=[\w$]+,""",
-+    re2"""function ([\w$]+)\(([\w$]+)\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{hold:[\w$]+,sessionRef:[\w$]+\}=[\w$]+,""",
-     "notice",
-   )
-   let jsx = unique(
-@@ -219,18 +252,20 @@ proc applyNotice(s: string, aliases: Aliases): string =
- proc applyRail(s: string, aliases: Aliases): string =
-   let site = unique(
-     s,
--    re2"""function ([\w$]+)\(([\w$]+)\)\{let [\w$]+=[\w$]+\(\d+\),\{session:[\w$]+,pullRequests:[\w$]+,plan:[\w$]+,artifacts:[\w$]+,[^}]+outputsSession:[\w$]+,""",
-+    re2"""function ([\w$]+)\(([\w$]+)\)\{(?:let|var) [\w$]+=[\w$]+\(\d+\),\{session:[\w$]+,pullRequests:[\w$]+,plan:[\w$]+,artifacts:[\w$]+,[^}]+outputsSession:[\w$]+,""",
-     "session rail",
-   )
-   let bodyEnd = s.find("function ", site.boundaries.b)
+@@ -234,6 +238,8 @@ proc applyRail(s: string, aliases: Aliases): string =
    if bodyEnd < 0:
      raise newException(ValueError, "session rail: no end")
    let body = s[site.boundaries.a ..< bodyEnd]
@@ -703,23 +630,6 @@ index 3cdc2dc..4eb9e17 100644
    # Every return is either `return null` or the aside with a two-element
    # children array (the wrapper also guards with Array.isArray at run time).
    let aside = unique(
-     body,
--    re2"""return [^;]*?([\w$]+)\("aside",\{ref:[\w$]+,"aria-label":[\w$]+,tabIndex:-1,onMouseDownCapture:[\w$]+,onClickCapture:[\w$]+,onDoubleClickCapture:[\w$]+,className:[\w$]+,children:(?:\[[\w$]+,[\w$]+\]|[\w$]+\([\w$]+,[\w$]+\))\}\)\)?(?::[\w$]+\[\d+\])?\}$""",
-+    re2"""return [^;]*?([\w$]+)\("aside",\{ref:[\w$]+,"aria-label":[\w$]+,tabIndex:-1,(?:onMouseDownCapture:[\w$]+,onClickCapture:[\w$]+,onDoubleClickCapture:[\w$]+,)?className:[\w$]+,children:(?:\[[\w$]+,[\w$]+\]|[\w$]+\([\w$]+,[\w$]+\))\}\)\)?(?::[\w$]+\[\d+\])?\}$""",
-     "session rail aside",
-   )
-   let returns = body.findAll(re2"""\breturn\b""").len
-@@ -241,7 +276,9 @@ proc applyRail(s: string, aliases: Aliases): string =
-   let imports = vendorImports(s)
-   let jsxMany = imports.byExport[aliases.exports[3]]
-   let jsxOne = imports.byExport[aliases.exports[2]]
--  if body[aside.group(0)] != jsxMany:
-+  # The aside is built with jsxs, called by its import name or by a local
-+  # alias of it (19.9903.1: `B9("aside",...)` with `var ...,B9=UK`).
-+  if imports.byLocal.getOrDefault(body[aside.group(0)]) != aliases.exports[3]:
-     raise newException(ValueError, "session rail: aside is not built with jsxs")
-   let name = s[site.group(0)]
-   let arg = s[site.group(1)]
 diff --git a/patches/community/add_feature_files_quick_open.nim b/patches/community/add_feature_files_quick_open.nim
 index 6bb1d6c..c0e3bc2 100644
 --- a/patches/community/add_feature_files_quick_open.nim
@@ -737,7 +647,7 @@ index 6bb1d6c..c0e3bc2 100644
          let q = s[m.group(3)]
          callee & "(" & s[m.group(1)] & ",[],{serviceName:" & s[m.group(2)] & ",stdio:" &
 diff --git a/patches/community/add_feature_jira_tracker.nim b/patches/community/add_feature_jira_tracker.nim
-index 1743136..8c7dc7e 100644
+index 95305a6..686580a 100644
 --- a/patches/community/add_feature_jira_tracker.nim
 +++ b/patches/community/add_feature_jira_tracker.nim
 @@ -26,8 +26,13 @@ const
@@ -750,7 +660,7 @@ index 1743136..8c7dc7e 100644
 +#   async function QZ(){let e=fws.peek();if(e)return e;let t=ows("LocalSessionManager");t&&await t;
 +#     let{claudeCodeSessionManager:n}=await ...
  let sessionsDefRe =
--  re2"""async function ([\w$]+)\(\)\{if\(([\w$]+)\)return ([\w$]+);let\{claudeCodeSessionManager:([\w$]+)\}=await """
+-  re2"""async function ([\w$]+)\(\)\{(?:let [\w$]+=[\w$]+\.peek\(\);)?if\(([\w$]+)\)return ([\w$]+);(?:let [\w$]+=[\w$]+\("LocalSessionManager"\);[\w$]+&&await [\w$]+;)?let\{claudeCodeSessionManager:([\w$]+)\}=await """
 +  re2"""async function ([\w$]+)\(\)\{(?:let [\w$]+=[\w$]+\.peek\(\);)?if\(([\w$]+)\)return ([\w$]+);(?:let [\w$]+=[\w$]+\(["`]LocalSessionManager["`]\);[\w$]+&&await [\w$]+;)?let\{claudeCodeSessionManager:([\w$]+)\}=await """
  let attachKeyRe = re2"""onNativeViewAttached:\(\)=>([\w$]+)"""
  let attachDefRe =
@@ -787,10 +697,10 @@ index 38265f3..9355c1f 100644
  __cdbPk_win.loadFile(a.html);
  __cdbPk_log("window opened ("+a.html+")");
 diff --git a/patches/core/add_feature_custom_themes.nim b/patches/core/add_feature_custom_themes.nim
-index 465f5c1..5dd6ce0 100644
+index 5ea2068..7d95201 100644
 --- a/patches/core/add_feature_custom_themes.nim
 +++ b/patches/core/add_feature_custom_themes.nim
-@@ -244,7 +244,7 @@ static:
+@@ -243,7 +243,7 @@ static:
  # Head of the injected IIFE: helpers + the curated built-in themes.
  const THEME_INJECTION_JS_HEAD =
    """;(function(){
@@ -809,10 +719,10 @@ index 465f5c1..5dd6ce0 100644
  var __cdb_readCfg=function(p){var r=__cdb_readRaw(p);if(r===null)return null;try{return JSON.parse(__cdb_stripJsonc(r))}catch(e){__cdb_parseFailed=true;__cdb_log("Error parsing "+p+": "+e.message);return null}};
  // One theme per file from themes.d/. A file is either the theme object itself (name =
 diff --git a/patches/core/add_feature_extra_settings.nim b/patches/core/add_feature_extra_settings.nim
-index f03ea70..0c45304 100644
+index 466c689..3223ac3 100644
 --- a/patches/core/add_feature_extra_settings.nim
 +++ b/patches/core/add_feature_extra_settings.nim
-@@ -305,6 +305,14 @@ proc apply*(input: string): string =
+@@ -312,6 +312,14 @@ proc apply*(input: string): string =
      elif landed.len > 1:
        echo "  [FAIL] VM probe capture: " & $landed.len & " end-state hits (expected 1)"
        quit(1)
@@ -828,27 +738,10 @@ index f03ea70..0c45304 100644
        # Groups: 0 the cache assigned, 1 the cache the IIFE returns, 2 the memo,
        # 3 the getter, 4 the cache the getter returns. 0, 1 and 4 must agree.
 diff --git a/patches/core/add_growthbook_overrides.nim b/patches/core/add_growthbook_overrides.nim
-index f28327f..6f23f66 100644
+index 360130b..3b63213 100644
 --- a/patches/core/add_growthbook_overrides.nim
 +++ b/patches/core/add_growthbook_overrides.nim
-@@ -74,8 +74,15 @@ const EXPECTED_PATCHES = 2
- #   function RZt(e,t,n=null){X_=t,cZt=n;let r=Y_;Y_=NZt(e);let i=Object.keys(Y_).length,...
- # Both the optional third `x=null` parameter and the optional extra `,a=b`
- # store are accepted; the transform call and log-line anchor are unchanged.
-+# Windows 19.9903.1 shape: between the key count and the log line the setter
-+# now builds the changed-key Set and reads a flag (string literals inside), so
-+# the gap is up to 500 characters of any kind, matched lazily; the match must
-+# be unique (exactly one setter whose transform takes the first parameter):
-+#   function O4t(e,t,n=null){ug=t,K2t=n;let r=lg;lg=x4t(e);let i=Object.keys(lg).length,
-+#     a=new Set(...),o=Object.keys(r).filter(...),s=Ag("3808318891")!=="off";if(...)&&(E4t+=1),
-+#     L.info("[growthbook] loaded %d features (%d changed)",i,a.size)
- const SETTER_PAT =
--  re2"""(function [\w$]+\(([\w$]+),[\w$]+(?:,[\w$]+=null)?\)\{[\w$]+=[\w$]+(?:,[\w$]+=[\w$]+)?;(?:const|let|var) [\w$]+=[\w$]+;[\w$]+=)([\w$]+\(([\w$]+)\))(;(?:const|let|var) [\w$]+=Object\.keys\([\w$]+\)\.length[^"`]{0,100}[^"`]{0,100}["`]\[growthbook\] loaded %d features \(%d changed\)["`])"""
-+  re2"""(function [\w$]+\(([\w$]+),[\w$]+(?:,[\w$]+=null)?\)\{[\w$]+=[\w$]+(?:,[\w$]+=[\w$]+)?;(?:const|let|var) [\w$]+=[\w$]+;[\w$]+=)([\w$]+\(([\w$]+)\))(;(?:const|let|var) [\w$]+=Object\.keys\([\w$]+\)\.length.{0,100}?.{0,100}?.{0,100}?.{0,100}?.{0,100}?["`]\[growthbook\] loaded %d features \(%d changed\)["`])"""
- 
- proc apply*(input: string): string =
-   result = input
-@@ -104,9 +111,10 @@ proc apply*(input: string): string =
+@@ -107,9 +107,10 @@ proc apply*(input: string): string =
      for m in result.findAll(SETTER_PAT):
        if result[m.group(1)] == result[m.group(3)]:
          setter = m
@@ -863,7 +756,7 @@ index f28327f..6f23f66 100644
        let transformCall = result[setter.group(2)] # "jit(e)"
        let tail = result[setter.group(4)]
 diff --git a/scripts/apply_patches.py b/scripts/apply_patches.py
-index 62ca057..ea184ab 100644
+index 850694a..00f6b6b 100644
 --- a/scripts/apply_patches.py
 +++ b/scripts/apply_patches.py
 @@ -11,7 +11,11 @@ target location.
@@ -881,7 +774,7 @@ index 62ca057..ea184ab 100644
  path that build-patched-tarball.sh uses as "$WORK_DIR/app".
 @@ -35,6 +39,41 @@ PATCH_SUBDIRS = ("linux", "core", "community")
  # remove a patch.
- EXPECTED_PATCH_COUNT = 78
+ EXPECTED_PATCH_COUNT = 80
  
 +# The Windows build (--windows). patches/windows/ holds the Windows-only
 +# patches; they are applied AFTER the shared ones (on a shared target, their
@@ -995,7 +888,7 @@ index 62ca057..ea184ab 100644
      nim_jobs_by_target = {}  # real_target -> list[(patch_file, nim_binary)]
  
 diff --git a/scripts/run-feature-tests.sh b/scripts/run-feature-tests.sh
-index 0f76fdb..51676cd 100644
+index 9239a30..89206e8 100644
 --- a/scripts/run-feature-tests.sh
 +++ b/scripts/run-feature-tests.sh
 @@ -1,5 +1,5 @@
@@ -1013,7 +906,7 @@ index 0f76fdb..51676cd 100644
  
  set -uo pipefail
  
-@@ -34,17 +35,25 @@ EXPECTED_TEST_HARNESSES=102
+@@ -34,17 +35,25 @@ EXPECTED_TEST_HARNESSES=107
  CATEGORIES=(community core linux)
  
  usage() {
@@ -1041,29 +934,8 @@ index 0f76fdb..51676cd 100644
  if ! command -v node >/dev/null 2>&1; then
      echo "[ERROR] node is required to run the feature test harnesses" >&2
      exit 1
-diff --git a/scripts/tests/community/test-allow-non-anthropic-models.mjs b/scripts/tests/community/test-allow-non-anthropic-models.mjs
-index c36b059..e21798f 100644
---- a/scripts/tests/community/test-allow-non-anthropic-models.mjs
-+++ b/scripts/tests/community/test-allow-non-anthropic-models.mjs
-@@ -370,11 +370,13 @@ if (!binRunnable || !schemasBinRunnable) {
-       ok(chk(true, "anthropic", "melious/deepseek-v4.1-flash") === "one-p", "D real: a 1P provider skips the branch either way");
-     }
- 
--    // E: the spliced --desktop-features template of the Setup window (with optional leading webPreferences spread).
--    const e = /Configure Third-Party Inference\\u2026[^`]{0,200}?(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[(`--desktop-features=\$\{JSON\.stringify\(\/\*cdb-mb:setup-window\*\/\(\(globalThis[^?]*\?\{\.\.\.([\w$]+)\(\),cdbAllowNonAnthropicModels:\{status:"supported"\}\}:\2\(\)\)\)\}`)\]/.exec(patchedI);
-+    // E: the spliced --desktop-features template of the Setup window (with optional leading webPreferences spread);
-+    // the feature map is a member call in Windows 19.9903.1 (`v3o.supportedFeatures()`).
-+    const e = /Configure Third-Party Inference\\u2026[^`]{0,200}?(?:\.\.\.[\w$]+\(\),)?additionalArguments:\[(`--desktop-features=\$\{JSON\.stringify\(\/\*cdb-mb:setup-window\*\/\(\(globalThis[^?]*\?\{\.\.\.((?:[\w$]+\.)?[\w$]+)\(\),cdbAllowNonAnthropicModels:\{status:"supported"\}\}:\2\(\)\)\)\}`)\]/.exec(patchedI);
-     ok(!!e, "E: the real patched Setup-window argument is extractable: " + (e ? e[1] : "no match"));
-     if (e) {
--      const stubs = { JSON, [e[2]]: () => ({ launch: { status: "supported" } }) };
-+      const feats = () => ({ launch: { status: "supported" } }), [obj, method] = e[2].split(".");
-+      const stubs = { JSON, [obj]: method ? { [method]: feats } : feats };
-       const arg = (flag) => JSON.parse(evalWith(e[1], flag, stubs).slice("--desktop-features=".length));
-       ok(arg(true).cdbAllowNonAnthropicModels?.status === "supported" && arg(true).launch?.status === "supported", "E real: ON adds the switch to upstream's features");
-       ok(!("cdbAllowNonAnthropicModels" in arg(false)) && arg(false).launch?.status === "supported", "E real: OFF is upstream's features unchanged");
 diff --git a/scripts/tests/community/test-auto-archive-grace.mjs b/scripts/tests/community/test-auto-archive-grace.mjs
-index 321b788..ac78f37 100644
+index 54e5cb6..11ed9c6 100644
 --- a/scripts/tests/community/test-auto-archive-grace.mjs
 +++ b/scripts/tests/community/test-auto-archive-grace.mjs
 @@ -217,7 +217,7 @@ await test("injected: a null lookup between sweeps keeps the deadline, OPEN clea
@@ -1132,17 +1004,7 @@ index 321b788..ac78f37 100644
  await test("ion wrappers: the keep control is appended inside the rail's aside, ref/key kept; the notice wrapper passes hold and class", async () => {
    const out = checkIon(noticeFixture, railFixture);
    const ctx = { o: (type, props, key) => ({ type, props, key: key ?? null }), c: (type, props, key) => ({ type, props, key: key ?? null }),
-@@ -403,7 +427,8 @@ await test("ion wrappers: the keep control is appended inside the rail's aside,
- // directory or ion-dist.asar), else tmp/extract's resources/ion-dist.asar.
- const isRailChunk = buf => buf.includes('id:"environment",title:') && buf.includes('id:"pullRequests",title:') && buf.includes("outputsSession:");
- const isRowChunk = buf => buf.includes("repoKey:") && buf.includes("sessionRepo:") && buf.includes("isPrimary:");
--const isPrefChunk = buf => /\{0:[\w$]+,1:[\w$]+\}=[\w$]+\(\);return [\w$]+\(\(\)=>\{if\(![\w$]+\)return;let [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\(/.test(buf.toString("utf8"));
-+// `var` in Windows 19.9903.1's ion-dist (`var t=e=>{n(e.ccAutoArchiveOnPrClose===!0)}`).
-+const isPrefChunk = buf => /\{0:[\w$]+,1:[\w$]+\}=[\w$]+\(\);return [\w$]+\(\(\)=>\{if\(![\w$]+\)return;(?:let|var) [\w$]+=[\w$]+=>\{[\w$]+\([\w$]+\.ccAutoArchiveOnPrClose===!0\)\};return [\w$]+\?\.getPreferences\?\.\(\)\.then\(/.test(buf.toString("utf8"));
- function readAsarChunks(file) {
-   const fd = fs.openSync(file, "r"), found = {};
-   try {
-@@ -600,14 +625,14 @@ const webMainSource = () => {
+@@ -600,14 +624,14 @@ const webMainSource = () => {
  };
  await test("web main: runs the page script on dom-ready in claude.ai pages only, linux only; refresh re-runs it", async () => {
    const code = webMainSource();
@@ -1233,10 +1095,10 @@ index 406b6a1..33c1ce4 100644
  const temp = fs.mkdtempSync(join(os.tmpdir(), "cdb-jira-send-"));
  const repo = join(temp, "repo"), link = join(temp, "repo-link"), plainDir = join(temp, "plain");
 diff --git a/scripts/tests/core/test-extra-settings-dom.mjs b/scripts/tests/core/test-extra-settings-dom.mjs
-index 402441e..290ba42 100644
+index be5088b..bc238e3 100644
 --- a/scripts/tests/core/test-extra-settings-dom.mjs
 +++ b/scripts/tests/core/test-extra-settings-dom.mjs
-@@ -4022,11 +4022,33 @@ async function run() {
+@@ -4395,11 +4395,33 @@ async function run() {
    const box = navbox();
  
    // --- the Windows build: the page runs with navigator.platform "Win32" and
@@ -1274,7 +1136,7 @@ index 402441e..290ba42 100644
      window.__cmConfig = { ok: true, enabled: true, configured: true, lockedByJsonc: false, source: "default",
        surfaces: ["ccd", "code"], models: 1, webSearch: "", webSearchLocked: false,
        smallFastModel: "", smallFastModelLocked: false, searchConflict: "", subagentModel: "", subagentModelLocked: false,
-@@ -4042,8 +4064,8 @@ async function run() {
+@@ -4415,8 +4437,8 @@ async function run() {
          keySource: "stored", preset: "opencode-go", sessionHeader: "x-opencode-session", effort: ["low", "max"], context: "1m",
          models: [{ id: "glm-5.3", alias: "claude-glm-5.3", listedAs: ["claude-glm-5.3[1m]"], name: "GLM-5.3",
            description: "", vision: false, thinking: true, context: "1m", effort: ["low", "max"], effortDefault: "max", badge: "", agent: false }] }] };
@@ -1285,7 +1147,7 @@ index 402441e..290ba42 100644
        const winPanel = document.querySelector(".cdbx-panel");
        const winCard = winPanel && winPanel.querySelector(".cdbx-models-card");
        ok(!!winCard && /session header x-opencode-session/.test(winCard.querySelector(".cdbx-state").textContent),
-@@ -4081,12 +4103,18 @@ async function run() {
+@@ -4457,12 +4479,18 @@ async function run() {
          pop.appendChild(lb);
          document.body.appendChild(pop);
  

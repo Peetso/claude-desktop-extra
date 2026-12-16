@@ -22,6 +22,9 @@ set -euo pipefail
 
 DEST="${1:?usage: prepare-sources.sh DEST}"
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+case "$(uname -s)" in
+    MINGW*|MSYS*|CYGWIN*) REPO_DIR="$(cygpath -m "$REPO_DIR")" ;;
+esac
 OVERLAY="$REPO_DIR/scripts/windows/upstream-overlay.patch"
 
 [ -f "$OVERLAY" ] || { echo "[prepare-sources] missing $OVERLAY" >&2; exit 1; }
@@ -54,11 +57,17 @@ git -C "$DEST" config core.autocrlf false
 git -C "$DEST" add -A
 git -C "$DEST" -c user.name=overlay -c user.email=overlay@localhost commit -qm pristine
 
-if ! git -C "$DEST" apply --check "$OVERLAY" 2>"$DEST/.overlay-error"; then
+OVERLAY_APPLY="$OVERLAY"
+if [[ "$(uname -s)" == MINGW* || "$(uname -s)" == MSYS* || "$(uname -s)" == CYGWIN* ]]; then
+    OVERLAY_APPLY="$DEST/.upstream-overlay.patch"
+    tr -d '\r' < "$OVERLAY" > "$OVERLAY_APPLY"
+fi
+if ! git -C "$DEST" apply --check "$OVERLAY_APPLY" 2>"$DEST/.overlay-error"; then
     echo "[prepare-sources] ERROR: scripts/windows/upstream-overlay.patch no longer applies:" >&2
     cat "$DEST/.overlay-error" >&2
     echo "[prepare-sources] Upstream changed lines the Windows build edits. Re-fit the overlay (see the header of this script)." >&2
     exit 1
 fi
-git -C "$DEST" apply "$OVERLAY"
+git -C "$DEST" apply "$OVERLAY_APPLY"
+[ "$OVERLAY_APPLY" = "$OVERLAY" ] || rm -f "$OVERLAY_APPLY"
 echo "[prepare-sources] Windows overlay applied: $(git -C "$DEST" diff --stat | tail -1)"

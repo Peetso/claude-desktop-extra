@@ -100,7 +100,16 @@ for cand in make mingw32-make; do
 done
 [ -n "$MAKE_CMD" ] || die "make (or mingw32-make) is required"
 JOBS="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)"
+if [ "$HOST_WINDOWS" = 1 ]; then
+    # Native Python does not receive a POSIX /d/... argument reliably when the
+    # executable is selected through a shell variable. Give Python-native calls
+    # a Windows path while keeping shell-only paths POSIX for Bash tools.
+    PY_SCRIPT_DIR="$(cygpath -w "$SCRIPT_DIR")"
+else
+    PY_SCRIPT_DIR="$SCRIPT_DIR"
+fi
 # zip -qr -X [-n EXT] OUT ENTRY..., run in DIR. Without a zip binary,
+
 # zip_tree.py writes the same layout and reads the archive back.
 zip_tree() {
     local out="$1" dir="$2" store="$3"
@@ -108,7 +117,7 @@ zip_tree() {
     if command -v zip >/dev/null; then
         ( cd "$dir" && zip -qr -X ${store:+-n "$store"} "$out" "$@" )
     else
-        "$PYTHON" -I "$SCRIPT_DIR/zip_tree.py" ${store:+--store "$store"} "$out" "$dir" "$@"
+        "$PYTHON" -I "$PY_SCRIPT_DIR/zip_tree.py" ${store:+--store "$store"} "$out" "$dir" "$@"
     fi
 }
 node -e 'new Function("async function f(){await using x=null}")' 2>/dev/null ||
@@ -182,9 +191,9 @@ RES="$APP_TREE/resources"
 [ -f "$APP_TREE/claude.exe" ] && [ -f "$RES/app.asar" ] || die "not a Claude Desktop package: claude.exe or resources/app.asar missing"
 cp "$RES/app.asar" "$WORK/original.asar"
 
-FUSES="$(py -I "$SCRIPT_DIR/asar_integrity.py" fuses "$APP_TREE/claude.exe")" || die "cannot read claude.exe's fuses"
+FUSES="$(py -I "$PY_SCRIPT_DIR/asar_integrity.py" fuses "$APP_TREE/claude.exe")" || die "cannot read claude.exe's fuses"
 log "Fuses: $(tr '\n' ' ' <<< "$FUSES")"
-py -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/original.asar" > "$WORK/unpacked.before"
+py -I "$PY_SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/original.asar" > "$WORK/unpacked.before"
 
 mkdir -p "$WORK/app"
 ( cd "$RES" && "${ASAR[@]}" extract app.asar "$WORK/app/app.asar.contents" )
@@ -305,7 +314,7 @@ rm -rf "$WORK/app/app.asar.contents/compile-cache"
 # ---------------------------------------------------------------------------
 log "Repacking app.asar"
 ( cd "$WORK/app" && "${ASAR[@]}" pack app.asar.contents app.asar --unpack "{**/*.node,**/*.dll,**/*.exe}" )
-py -I "$SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/app/app.asar" > "$WORK/unpacked.after"
+py -I "$PY_SCRIPT_DIR/asar_integrity.py" unpacked "$WORK/app/app.asar" > "$WORK/unpacked.after"
 diff -u "$WORK/unpacked.before" "$WORK/unpacked.after" >&2 ||
     die "the repacked asar unpacks a different set of files than the official one"
 # Electron also checks every file it reads from a checked archive against its
@@ -327,12 +336,12 @@ block_integrity "$WORK/app/app.asar" || die "the repacked asar has no per-file i
 rm -rf "$RES/app.asar" "$RES/app.asar.unpacked"
 mv "$WORK/app/app.asar" "$RES/app.asar"
 mv "$WORK/app/app.asar.unpacked" "$RES/app.asar.unpacked"
-py -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" "$WORK/original.asar" "$RES/app.asar"
+py -I "$PY_SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" "$WORK/original.asar" "$RES/app.asar"
 # With the fuse on, Electron also aborts when it opens any other archive below
 # the exe's folder that has no record or a stale one (it matches the record
 # names lowercased). A repacked ion-dist.asar needs its record rewritten too,
 # under the exe's own spelling of the name.
-records="$(py -I "$SCRIPT_DIR/asar_integrity.py" records "$APP_TREE/claude.exe")" ||
+records="$(py -I "$PY_SCRIPT_DIR/asar_integrity.py" records "$APP_TREE/claude.exe")" ||
     die "cannot read claude.exe's integrity records"
 log "claude.exe integrity records: $(tr '\n' ' ' <<< "$records")"
 if [ "$ION_FORMAT" = asar ]; then
@@ -342,14 +351,14 @@ if [ "$ION_FORMAT" = asar ]; then
     if [ -n "$ion_rec" ]; then
         [ "$(wc -l <<< "$ion_rec")" -eq 1 ] || die "claude.exe has several integrity records for ion-dist.asar"
         block_integrity "$ION_ASAR" || die "the repacked ion-dist.asar has no per-file integrity"
-        py -I "$SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" \
+        py -I "$PY_SCRIPT_DIR/asar_integrity.py" fix-exe "$APP_TREE/claude.exe" \
             "$WORK/original-ion-dist.asar" "$ION_ASAR" "$ion_rec"
     elif grep -qx 'EnableEmbeddedAsarIntegrityValidation=1' <<< "$FUSES"; then
         die "claude.exe has no integrity record for resources\\ion-dist.asar, but with its integrity fuse on Electron aborts on an archive without one - re-audit the package"
     fi
 fi
 # End state: every record names the header hash of the archive it is for.
-py -I "$SCRIPT_DIR/asar_integrity.py" verify "$APP_TREE/claude.exe" "$APP_TREE"
+py -I "$PY_SCRIPT_DIR/asar_integrity.py" verify "$APP_TREE/claude.exe" "$APP_TREE"
 
 # The Squirrel updater and its shortcut stub only work inside Squirrel's own
 # install layout; this build is portable.
