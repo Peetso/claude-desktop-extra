@@ -96,7 +96,7 @@ sudo apt install claude-desktop-extra
 
 It replaces Anthropic's own `claude-desktop` package if installed (same files). The local Cowork VM tools come in as `Recommends`; the remaining step is Settings -> Extra -> Cowork (Linux) -> Enable KVM access, or the `kvm` group ([Cowork setup](docs/cowork.md)).
 
-Without the repo: `wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/claude-desktop-extra_18.19841.1-4_amd64.deb && sudo dpkg -i claude-desktop-extra_*_amd64.deb`
+Without the repo: `wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/claude-desktop-extra_19.9903.1-4_amd64.deb && sudo dpkg -i claude-desktop-extra_*_amd64.deb`
 </details>
 
 <a name="fedora--rhel-dnf-repository"></a>
@@ -111,7 +111,7 @@ sudo dnf install claude-desktop-extra
 
 The local Cowork VM tools come in as weak deps; the remaining step is Settings -> Extra -> Cowork (Linux) -> Enable KVM access, or the `kvm` group ([Cowork setup](docs/cowork.md)).
 
-Without the repo: `wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/claude-desktop-extra-18.19841.1-4.x86_64.rpm && sudo dnf install ./claude-desktop-extra-*.x86_64.rpm`
+Without the repo: `wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/claude-desktop-extra-19.9903.1-4.x86_64.rpm && sudo dnf install ./claude-desktop-extra-*.x86_64.rpm`
 </details>
 
 <a name="nixos--nix"></a>
@@ -134,7 +134,7 @@ A background display for Claude: `programs.claude-desktop-extra.backgroundDispla
 Works on standard and immutable distros (Bazzite, Silverblue/Kinoite, SteamOS, Universal Blue). The `claude://` handler for sign-in registers itself on first launch.
 
 ```bash
-wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/Claude_Desktop-18.19841.1-x86_64.AppImage
+wget https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download/Claude_Desktop-19.9903.1-4-x86_64.AppImage
 chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage
 ```
 
@@ -191,7 +191,7 @@ Check it with `curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/gpg
 
 Settings → **Extra** holds everything this project adds, no config file or `sudo` needed:
 
-- **[Themes](docs/themes.md)** - pick one of 138 palettes and 48 animated SVG backdrops (or your own), applied live across Chat, Cowork and Code.
+- **[Themes](docs/themes.md)** - pick one of 141 palettes and 50 animated SVG backdrops (or your own), applied live across Chat, Cowork and Code.
 - **[Community](docs/patches.md#community-features)** - opt-in switches such as Files quick open, panel tabs, diff view modes, custom models and Escape stops Computer Use (see [Computer Use](docs/cu-escape-abort.md)).
 - **[Models](docs/custom-models.md)** - providers and models for the Code tab's model picker.
 - **[Anthropic](docs/feature-flags.md)** - every upstream feature flag as a switch.
@@ -256,7 +256,7 @@ Turn interactive artifacts into standalone desktop apps via **[Install as app (B
 
 ## Custom Themes
 
-138 dual light/dark palettes and 48 live animated SVG backdrops with frosted-glass panels across **Chat, Cowork and Code** - including a minimal **Linux** distro section (`cachyos`, `arch-linux`, `ubuntu`, `linux-mint`, `fedora`, `debian`, `nixos`, `opensuse`, `pop-os`, `manjaro`, `endeavouros`, `kali-linux`, `gentoo`, `zorin-os`, `linux-from-scratch`), **Gaming** (the **GTA I-VI** series, `mario`, `zelda`, `final-fantasy`, `warcraft`, `dragonball`, `playstation`, `gameboy`), 20 **Scenes** from Anthropic's [Claude Code interface mod examples](https://code.claude.com/docs/en/plugins/mods/interface#put-a-backdrop-behind-the-conversation) (no plugin needed) and 84 community palettes. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (or open Settings → Extra → Themes) to switch themes and backdrops live, or combine them with **Transparent window**. Theme files reload live for [matugen](https://github.com/InioX/matugen), pywal and wallust. PRs with your own light/dark palettes, animated SVG backdrops and custom SVG spinners are very welcome! Guide: [docs/themes.md](docs/themes.md), gallery: [themes/PALETTES.md](themes/PALETTES.md).
+141 dual light/dark palettes and 50 live animated SVG backdrops with frosted-glass panels across **Chat, Cowork and Code** - including a minimal **Linux** distro section (`cachyos`, `arch-linux`, `ubuntu`, `linux-mint`, `fedora`, `debian`, `nixos`, `opensuse`, `pop-os`, `manjaro`, `endeavouros`, `kali-linux`, `gentoo`, `zorin-os`, `linux-from-scratch`), **Gaming** (the **GTA I-VI** series, `mario`, `ark-hangar`, `zelda`, `final-fantasy`, `warcraft`, `dragonball`, `playstation`, `gameboy`), 21 **Scenes** (20 from Anthropic's [Claude Code interface mod examples](https://code.claude.com/docs/en/plugins/mods/interface#put-a-backdrop-behind-the-conversation), no plugin needed, plus `neon-rain`) and 84 community palettes. Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (or open Settings → Extra → Themes) to switch themes and backdrops live, or combine them with **Transparent window**. Theme files reload live for [matugen](https://github.com/InioX/matugen), pywal and wallust. PRs with your own light/dark palettes, animated SVG backdrops and custom SVG spinners are very welcome! Guide: [docs/themes.md](docs/themes.md), gallery: [themes/PALETTES.md](themes/PALETTES.md).
 
 | GTA I (1997 top-down chase) | GTA VI (Vice City sunset) | Winter / Snow Pines |
 |---|---|---|
@@ -274,11 +274,11 @@ Global hotkey popup (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Space</kbd>) on the mon
 
 Run on Bedrock, Vertex AI, Azure AI Foundry or any Anthropic-compatible gateway, without a claude.ai login. Configure it in Settings → Extra → Deployment, or fleet-wide via `/etc/claude-desktop/managed-settings.json`. Linux guide: [docs/third-party-inference.md](docs/third-party-inference.md).
 
-**Non-Anthropic models through your gateway:** upstream silently drops gateway model IDs that do not look Anthropic (DeepSeek, Qwen, GLM, Kimi, gpt-oss, ...) from the model list and falls back to the default model. Turn on Settings → Extra → Community Features → **Allow non-Anthropic models** (opt-in, 3P mode, restart) to keep them in the model list, the picker and running sessions; HIPAA and admin model allowlists still apply. Recipe with an EU gateway: [docs/cookbook/opper-gateway.md](docs/cookbook/opper-gateway.md), more recipes in [docs/cookbook/](docs/cookbook/).
+**Non-Anthropic models through your gateway:** upstream silently drops gateway model IDs that do not look Anthropic (DeepSeek, Qwen, GLM, Kimi, gpt-oss, ...) from the model list and falls back to the default model. Turn on Settings → Extra → Community Features → **Allow non-Anthropic models** (opt-in, 3P mode, restart) to keep them in the model list, the picker and running sessions; HIPAA and admin model allowlists still apply. Recipe with an EU gateway: [docs/cookbook/opper-gateway.md](docs/cookbook/opper-gateway.md), more recipes in [docs/cookbook/](docs/cookbook/). A local server such as Ollama works as the gateway too, which puts a local model into Chat, Cowork and Code: [docs/cookbook/ollama.md](docs/cookbook/ollama.md#chat-cowork-and-code-on-ollama-3p-mode).
 
 ## Custom Models
 
-Use models from other providers (DeepSeek, Kimi, GLM, MiniMax, Qwen, OpenRouter, a gateway, or Anthropic's API on your API credit) in the Code tab's model picker, next to Anthropic's. Sessions on them use your own key; everything else stays on your subscription. Off by default: add a provider in Settings → Extra → Models and turn it on. Details: [docs/custom-models.md](docs/custom-models.md).
+Use models from other providers (DeepSeek, Kimi, GLM, MiniMax, Qwen, OpenRouter, a gateway, Anthropic's API on your API credit, or a local model server such as Ollama) in the Code tab's model picker, next to Anthropic's. Sessions on them use your own key (a local server needs none); everything else stays on your subscription. Off by default: add a provider in Settings → Extra → Models and turn it on. Local Code sessions only: Chat and Cowork stay on Claude's models (to run those on your own models, see [Third-Party / Enterprise Inference](#third-party--enterprise-inference)). A Code session has either custom models or Remote Control: turning Remote Control on in a session on a Claude model restarts it without custom models. Details: [docs/custom-models.md](docs/custom-models.md); local models: [docs/cookbook/ollama.md](docs/cookbook/ollama.md).
 
 ## Feature Flag Overrides (advanced)
 
@@ -286,11 +286,11 @@ Override Anthropic's server-side feature flags in `~/.config/Claude/claude-deskt
 
 ## Patches
 
-We patch the official `app.asar` at repackage time: [`patches/community/`](docs/patches.md#community-features) (28 patches, opt-in features), [`patches/core/`](docs/patches.md#core-infrastructure) (10, infrastructure) and [`patches/linux/`](docs/patches.md#linux-compatibility) (40, Linux fixes). A patch that stops matching fails the build, and a patch is removed once upstream ships the behavior. Catalog: [docs/patches.md](docs/patches.md).
+We patch the official `app.asar` at repackage time: [`patches/community/`](docs/patches.md#community-features) (30 patches, opt-in features), [`patches/core/`](docs/patches.md#core-infrastructure) (12, infrastructure) and [`patches/linux/`](docs/patches.md#linux-compatibility) (38, Linux fixes). A patch that stops matching fails the build, and a patch is removed once upstream ships the behavior. Catalog: [docs/patches.md](docs/patches.md).
 
 ## Command-line flags
 
-`claude-desktop --help` lists them (`--profile=NAME`, `--toggle`, `--diagnose`, `--1p` / `--3p`, ...). Reference: [docs/command-line.md](docs/command-line.md). Environment variables (e.g. `CLAUDE_DISABLE_GPU=1` or `CLAUDE_GPU_BACKEND=angle-gl` for a white screen or GPU crash): [docs/environment-variables.md](docs/environment-variables.md).
+`claude-desktop --help` lists them (`--profile=NAME`, `--toggle`, `--diagnose`, `--1p` / `--3p`, ...). Reference: [docs/command-line.md](docs/command-line.md). Environment variables (e.g. `CLAUDE_DISABLE_GPU=1` or `CLAUDE_GPU_BACKEND=angle-gl` for a white screen or GPU crash): [docs/environment-variables.md](docs/environment-variables.md). Chromium/Electron switches that should apply to every launch go in [`~/.config/claude-desktop-flags.conf`](docs/environment-variables.md#persistent-electron-flags).
 
 ## Troubleshooting
 

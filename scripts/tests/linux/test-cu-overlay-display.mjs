@@ -394,7 +394,7 @@ const GLOW_SET_RE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2\?\?null,(?:proce
 const TEACH_SET_RE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2\?\?null;let ([\w$]+)=([\w$]+)\(\);\4&&\4\.setBounds\(([\w$]+)\(\)\.workArea\)\}/;
 const GLOW_RE = /function ([\w$]+)\(([\w$]+)\)\{if\(!([\w$]+)\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
 // 10e (test-cu-wl-glow.mjs) puts the Wayland overlay's takeover in front.
-const GLOW_PATCHED_RE = /function ([\w$]+)\(([\w$]+)\)\{(?:if\(process\.platform==="linux"&&globalThis\.__cdbCuWlGlow\?\.show\?\.\(\2,[\w$]+,[\w$]+\)===!0\)return Promise\.resolve\(\);)?if\(!([\w$]+)\|\|process\.platform==="linux"&&globalThis\.__cdbCuGlowOff\?\.\(\)===!0\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
+const GLOW_PATCHED_RE = /function ([\w$]+)\(([\w$]+)\)\{(?:if\(process\.platform==="linux"&&globalThis\.__cdbCuWlGlow\?\.show\?\.\(\2,[\w$]+,[\w$]+,\(\)=>\{let [^;{}]+;return [\w$]+\}\)===!0\)return Promise\.resolve\(\);)?if\(!([\w$]+)\|\|process\.platform==="linux"&&globalThis\.__cdbCuGlowOff\?\.\(\)===!0\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
 // Sub-patch 10d: upstream's drawn-pointer factory, and our assignment in
 // front of it (captures: factory, wrapper).
 const DP_FACTORY_RE = /(?<![\w$.])function ([\w$]+)\(([\w$]+)\)\{return\{glideTo:([\w$]+)\(0,\(\(([\w$]+),([\w$]+)\)=>\{let [\w$]+=\2\(\5\);/;
@@ -711,18 +711,26 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
       const cfg = /var ([\w$]+)=\{baseMs:[\d.]+,perBitMs:[\d.]+,targetPx:[\d.]+,minMs:[\d.]+,(?:maxMs:[\d.]+,)?curve:/.exec(dpChunk);
       const [, facName, wrapName] = DP_PATCHED_RE.exec(dpChunk) || [];
       const facSrc = facName ? fnSource(dpChunk, facName) : null;
-      const slice = cfg && facSrc ? dpChunk.slice(cfg.index, dpChunk.indexOf(facSrc) + facSrc.length) : "";
+      const planM = /globalThis\.__cdbCuGlidePlan=\{plan:([\w$]+),/.exec(dpChunk);
+      const planEnd = planM && fnSource(dpChunk, planM[1]) ? dpChunk.indexOf(fnSource(dpChunk, planM[1])) + fnSource(dpChunk, planM[1]).length : -1;
+      const dpModM = /var [\w$]+=null,[\w$]+=!1,[\w$]+=\[\];function [\w$]+\([\w$]+\)\{if\(![\w$]+&&![\w$]+\)return!0;/.exec(dpChunk);
+      const facEnd = facSrc ? dpChunk.indexOf(facSrc) + facSrc.length : -1;
+      const slice = cfg && facSrc
+        ? (dpModM && planEnd > cfg.index && dpModM.index > planEnd
+            ? dpChunk.slice(cfg.index, planEnd) + "\n" + dpChunk.slice(dpModM.index, facEnd)
+            : dpChunk.slice(cfg.index, facEnd))
+        : "";
       check("drawn-pointer module located (config .. factory, with our assignment)", !!slice && DP_PATCHED_RE.test(slice), true);
       const name = (re) => (re.exec(slice) || [])[1];
       const clampN = name(/Math\.round\(([\w$]+)\([\w$]+\.baseMs\+/);
       const elbowN = name(/\{elbow:[\w$]+\}=([\w$]+)/);
-      const electronN = (/let [\w$]+=([\w$]+)\.screen\.getCursorScreenPoint\(\)/.exec(slice) || [])[1];
+      const electronN = (/([\w$]+)\.screen\.getCursorScreenPoint\(\)/.exec(slice) || [])[1];
       const motionN = name(/let [\w$]+=(?:[\w$]+&&)?!([\w$]+)\(\)&&/);
       const logN = name(/([\w$]+)\.warn\(["`]\[cu-glow\] drawing/);
       const nativeN = name(/try\{[\w$]+=([\w$]+)\(\)\?\.cuSetSystemPointerHidden/);
       const wrapSrc = fnSource(slice, wrapName) || "";
       const stateN = (/let [\w$]+=([\w$]+);try/.exec(wrapSrc) || [])[1];
-      const activateN = stateN && (new RegExp("function ([\\w$]+)\\(([\\w$]+),([\\w$]+)(?:,[\\w$]+)?\\)\\{" + esc(stateN) + "=\\2,(?:[\\w$]+=[\\w$]+,)?[\\w$]+\\(\\3\\)\\}").exec(slice) || [])[1];
+      const activateN = stateN && (new RegExp("function ([\\w$]+)\\(([\\w$]+),([\\w$]+)(?:,[\\w$]+){0,2}\\)\\{" + esc(stateN) + "=\\2,(?:[\\w$]+=[\\w$]+,)?(?:[\\w$]+!==[\\w$]+&&\\([\\s\\S]{0,120}?\\),)?[\\w$]+\\(\\3\\)\\}").exec(slice) || [])[1];
       const elbowSrc = elbowN && new RegExp("(?<![\\w$.])" + esc(elbowN) + "=\\{[^}]*elbow:\\{x:([\\d.]+),y:([\\d.]+)\\}").exec(dpChunk);
       check("module free names derived from the bundle", [elbowN, electronN, motionN, logN, nativeN, stateN, activateN].every(Boolean) && !!elbowSrc, true);
       // Load it; returns the glow show's arrow switch (NQa: the arrow on in a glow window).
@@ -752,7 +760,7 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         }
         return { x: px, y: py };
       };
-      const rig = ({ displays, session = "x11", desktop = "XFCE", target = null, glowBounds, arrow = true, kwin = false, cursor = { x: 10, y: 10 } }) => {
+      const rig = ({ displays, session = "x11", desktop = "XFCE", target = null, glowBounds, arrow = true, presence = true, kwin = false, cursor = { x: 10, y: 10 } }) => {
         let cur = { ...cursor };
         const bridge = (args) => {
           log.push("bridge " + args.join(" "));
@@ -767,7 +775,7 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         const ex = globalThis.__linuxExecutor;
         const activate = loadDp(screen);
         const win = glowWin(glowBounds || displays[0].bounds);
-        if (arrow) activate(win, 0, true);
+        if (arrow) activate(win, 0, presence);
         const d = globalThis.__cdbCuDrawnPointer;
         for (const k of ["glideTo", "jumpTo", "press", "realPointerGoesTo"]) {
           const f = d[k];
@@ -821,6 +829,18 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         const ring = lastAt(r.win, "cursor-press"), arrowAt = lastAt(r.win, "cursor");
         check("flag on: last press ring at the drag start of the last press (real pointer)", J(ring), J([40, 50]));
         check("flag on: arrow rests on the scroll target", J(arrowAt), J([90, 95]));
+      }
+      // Nobody at the computer (the activation's presence argument false):
+      // upstream's own glideTo jumps and answers 0, so the executor does not
+      // wait. js/cu_wl_glow.js mirrors this on the Wayland rows.
+      {
+        const r = rig({ displays: HOST, glowBounds: HOST[2].bounds, presence: false });
+        await r.ex.moveMouse(100, 200);
+        const t0 = performance.now();
+        const spt = await r.ex.showPointerTravel(300, 400, () => false);
+        check("presence false: showPointerTravel false at once (upstream's glideTo answers 0)", spt === false && performance.now() - t0 < 30, true);
+        check("presence false: the arrow is at the target at once", J(lastAt(r.win, "cursor")), J([300, 400]));
+        check("presence false: no glide tracks animated", r.win.scripts.some((js) => js.includes("cursor-tilt")), false);
       }
       // The drag-with-start press ring sits on the start (the real pointer was moved there first).
       {

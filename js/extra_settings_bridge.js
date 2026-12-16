@@ -63,6 +63,18 @@
     githubAlertsSet: function (enabled) {
       return ipcRenderer.invoke("cdb-github-alerts:set", enabled === true);
     },
+    sidebarSessionsRead: function () {
+      return ipcRenderer.invoke("cdb-sidebar-sessions:read");
+    },
+    sidebarSessionsSet: function (enabled) {
+      return ipcRenderer.invoke("cdb-sidebar-sessions:set", enabled === true);
+    },
+    sidebarSessionsPinnedRead: function () {
+      return ipcRenderer.invoke("cdb-sidebar-sessions:pinned-read");
+    },
+    sidebarSessionsPinnedSet: function (pinned) {
+      return ipcRenderer.invoke("cdb-sidebar-sessions:pinned-set", pinned === true);
+    },
     githubAlertIconsRead: function () {
       return ipcRenderer.invoke("cdb-alert-icons:read");
     },
@@ -169,6 +181,12 @@
     },
     autoFixAuthorSet: function (entries) {
       return ipcRenderer.invoke("cdb-autofix-author:set", Array.isArray(entries) ? entries.slice(0, 51) : null);
+    },
+    codeInstructionsRead: function () {
+      return ipcRenderer.invoke("cdb-code-instructions:read");
+    },
+    codeInstructionsSet: function (text) {
+      return ipcRenderer.invoke("cdb-code-instructions:set", typeof text === "string" ? text.slice(0, 500001) : null);
     },
 
     autoArchiveGraceRead: function (sessionId) { return sessionId === undefined ? ipcRenderer.invoke("cdb-archive-grace:read") : ipcRenderer.invoke("cdb-archive-grace:read", sessionId); },
@@ -308,6 +326,8 @@
     customModelsProviderSet: function (provider) {
       return ipcRenderer.invoke("cdb-cm:provider-set", provider && typeof provider === "object" ? {
         id: String(provider.id || ""), baseUrl: String(provider.baseUrl || ""), apiKey: String(provider.apiKey || ""),
+        // "This endpoint needs no API key": only the boolean true counts.
+        noKey: provider.noKey === true,
         preset: String(provider.preset || ""), modelsUrl: String(provider.modelsUrl || ""),
         effort: Array.isArray(provider.effort) ? provider.effort.map(String) : undefined,
         // Absent stays absent: the main process keeps the stored values then.
@@ -334,6 +354,11 @@
     customModelsAnnounceSet: function (value) {
       return ipcRenderer.invoke("cdb-cm:announce-set", value === true);
     },
+    // Remote Control and custom models exclude each other in one Code session;
+    // on = the app's "Remote Control on by default" wins for new sessions.
+    customModelsPreferRemoteControlSet: function (value) {
+      return ipcRenderer.invoke("cdb-cm:prefer-rc-set", value === true);
+    },
     customModelsProviderDelete: function (id) {
       return ipcRenderer.invoke("cdb-cm:provider-delete", String(id || ""));
     },
@@ -351,6 +376,8 @@
     customModelsModelDelete: function (providerId, modelId) {
       return ipcRenderer.invoke("cdb-cm:model-delete", String(providerId || ""), String(modelId || ""));
     },
+    // The answer passes through whole: its ollama field ({context, gpuPercent,
+    // window}, issue #377) is what the card's context line is built from.
     customModelsTest: function (id) {
       return ipcRenderer.invoke("cdb-cm:provider-test", String(id || ""));
     },
@@ -461,6 +488,12 @@
     },
     deploySaveRaw: function (text) {
       return ipcRenderer.invoke("cdb-deploy:save-raw", String(text));
+    },
+    // The Ollama line under "Gateway base URL" (issue #377). Deliberately takes
+    // no argument: the main side reads the address from the stored
+    // configuration and only ever asks a gateway on this machine.
+    deployOllama: function () {
+      return ipcRenderer.invoke("cdb-deploy:ollama");
     },
 
     // Computer Use on a background display (issue #300). The key lives in our

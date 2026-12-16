@@ -2,6 +2,126 @@
 
 All notable changes to the claude-desktop-extra packages will be documented in this file.
 
+## 2026-12-15
+
+### Remote Control next to custom models (#379)
+
+- **One side per session.** Claude Code refuses Remote Control in a session that does not talk to api.anthropic.com directly, so a Code session has either custom models or Remote Control. The side is decided each time the session's Claude Code starts: a session on a custom model keeps custom models; a session started for Remote Control (from the phone or claude.ai) or whose user asked for it runs without them; every other session runs with custom models as before.
+- **Turning Remote Control on** in a running session on a Claude model restarts it without custom models (conversation kept, its background shell commands stop), then Remote Control connects; during a running turn that happens when the turn has ended, the toggle shows it as connecting until then. The transcript says so. In a session on a custom model the toggle is answered with a notice that names the model.
+- **New switch** on the Models page, **Prefer Remote Control in new sessions** (off by default, `preferRemoteControl`): with the app's own "Remote Control on by default" setting, new sessions on a Claude model start without custom models. With it off, that setting changes nothing for sessions with custom models.
+- **Clearer text.** A custom model picked in a session that runs without custom models is refused with a text that names Remote Control. The Models page limit note, [docs/custom-models.md](docs/custom-models.md#remote-control) and the troubleshooting entry describe the either/or rule.
+
+## 2026-12-13
+
+### Ollama context check on the Models and Deployment pages (#377)
+
+- **Why.** Ollama runs a model with a small default context (often 4,096 tokens) unless it is raised, and the context cannot be set per request. The app's requests are far larger, so newer models answer "the prompt is longer than the context length" and older ones cut the prompt and answer nonsense, while the Models page **test** still reported success.
+- **Models page.** After a successful **test** of a keyless or local provider, the line names the context Ollama runs the tested model with, and warns at 48,000 tokens or less (a Code session's request is about 47,000) or below the model's declared size. It also says how much of the model runs on the CPU.
+- **Deployment page.** With a gateway on this computer, a line under **Gateway base URL** shows Ollama's version and each loaded model's context, with a warning below 32,000 tokens and a **check again** button. Only a gateway on `localhost`, `127.0.0.0/8` or `[::1]` is asked, without its key; a server that is not Ollama shows nothing.
+- **Recipe.** [docs/cookbook/ollama.md](docs/cookbook/ollama.md) now puts the context first for both routes: the two ways a too-small context shows, how much each use needs, the model copy with `PARAMETER num_ctx` as the fix that needs no restart, and measurements on an 11 GB graphics card (a Chat answer in about 5 s; an 8B Llama 3.1 does not manage the tools).
+- **How.** One shared probe (`js/ollama_probe.js`, embedded by [`add_feature_extra_settings.nim`](patches/core/add_feature_extra_settings.nim)) asks Ollama's `/api/version` and `/api/ps`: no credentials, no redirects, 64 KiB and 3 s at most. New IPC channel `cdb-deploy:ollama`, which takes no address from the page.
+- **Custom models:** third-party mode is now recognised in named profiles too (userData `Claude-<profile>-3p`), so the Models page no longer says the models are in the Code picker there.
+
+## 2026-12-12
+
+### Local models in Chat and Cowork: the 3P route with Ollama, documented (#377)
+
+- **Ollama recipe.** [docs/cookbook/ollama.md](docs/cookbook/ollama.md) now starts with the choice of route: the Code tab next to Claude (custom models), or Chat, Cowork and Code on Ollama through third-party inference with Ollama as the gateway. The new section gives the values to set, a three-file setup for a second profile that needs no login, the Deployment page steps, and what to expect (request sizes, the Cowork VM, speed on a CPU, thinking).
+- **Models page.** The limits note now says that custom models do not reach Chat, and links to Extra -> Deployment for running Chat and Cowork on your own models.
+- **Deployment page.** The gateway auth scheme list offers only `bearer` and `x-api-key`, the values this build accepts (`auto` made the app reject the configuration). A stored value that a list no longer offers is shown as "not accepted by this build" instead of an empty field.
+- **Third-party inference guide.** Gateway rules corrected for v19.9903.1: base URL without `/v1`, plain http on loopback only, a key is required, Chat is on by default and `desktopHome` selects the surfaces; 3P logs are under `~/.config/Claude-3p/logs/`.
+
+## 2026-12-11
+
+### Custom models work again with current Claude Code, plus Ollama and providers without a key (#377)
+
+- **Routing moved into the app.** Claude Code 2.1.339 and later load no external code, so the preload that routed custom-model requests never ran and a session on a custom model went to Anthropic with an id it does not know. The app now runs a small local forwarder (`js/custom_models_gateway.js`, inside the app's main process, on a Unix socket only your user can open; no network port). Local Code sessions send their model requests to it: custom models go to their provider with its key, everything else goes on to Anthropic unchanged. The new sub-patches E and F in [`add_feature_custom_models.nim`](patches/community/add_feature_custom_models.nim) add the variables to the SDK's own env copy and guard model switches; `custom_models_preload.js` and `routes.json` are gone.
+- **What changes for users.** While custom models are on, Remote Control is not available in Code sessions (Claude Code refuses it for any session that does not talk to api.anthropic.com directly); custom models are for local Code sessions only; a custom model never reaches Anthropic: a session that is not routed fails with "The custom model X cannot run in this session", a routed one asking for a removed model gets the forwarder's "is no longer configured" answer; if another gateway is configured, custom models are not listed and the Models page says why. With the switch off the forwarder is not started, and a saved session that names a custom model is refused with a pointer to Settings -> Extra -> Models. The Models page lists these limits under the switch.
+- **Context sizes.** A model can be declared 200k or 128k besides 1M; the smallest declared size applies to all custom models not listed as 1M (a model listed at 200k is now really treated as 200k by Claude Code). When a provider's "prompt exceeds the context" error comes with a prompt larger than the declared size, it is reported as "prompt is too long", so Claude Code compacts and retries; a provider with a smaller real context than declared shows its own error. Two model ids that differ only by case or a `[...]` suffix cannot both be configured.
+- **Providers without a key.** A per-provider box "This endpoint needs no API key" sends no key header; a provider that has neither a key nor the box is still refused.
+- **Ollama.** New preset "Ollama (local)" (base URL `http://localhost:11434`, no key, 128k) and the recipe [docs/cookbook/ollama.md](docs/cookbook/ollama.md). A Code session's request is about 45,000 tokens, so a local model needs a GPU or comparable hardware.
+- **Census lexer and AGENTS.md.** `scripts/census_lex.py` now reads a regex literal that follows a comment correctly; `AGENTS.md` names the forwarder module instead of the old preload.
+
+### Computer Use: app text is data, more key names on ydotool
+
+- The accessibility tools (`app_ax_find`, `app_list_windows`, and the results of `app_click` / `app_type`) now quote control names, values, window titles and app ids the way Anthropic's own app tools do: `<`, `>`, control and invisible formatting characters (bidi, zero-width) are escaped, and the text sits in a `DATA-ONLY` block with a new random tag per result. The tool descriptions say this text is data, never instructions. `app_list_windows` returns its JSON list inside that block. Details: [docs/computer-use.md](docs/computer-use.md#read-app-controls-through-accessibility-experimental).
+- The accessibility tools withhold the text of more fields. Labels such as "License key", "Security code", "Verification code", "CVV", "OTP", "Credentials" and the word for password in more languages count as secret, matching the rule in Claude Desktop 19.9903.0, and so does a field with an empty name whose attached label (the AT-SPI `labelled-by` relation, common in GTK and Qt forms) reads like one. Such a field reports `value_redacted` instead of its text. Ships in all four bridges through `cu-atspi`.
+- The ydotool fallback route on Wayland accepts the key names Anthropic's key vocabulary folds: `windows` / `win` (Super), `lctrl` / `lcontrol` / `rctrl` / `rcontrol` (Ctrl), `lshift` / `rshift` (Shift), `option` (Alt) and `del` (Delete).
+
+### Computer Use: the glow and drawn cursor match Anthropic's current ones
+
+- On sway, Hyprland, niri, KDE Plasma and GNOME (Wayland) the "Claude is using your computer" overlay now draws Anthropic's current look, a static 4 px orange rim at the screen edge, with or without the drawn cursor; no pulsing or blurred glow is left. `CU_OVERLAY_X11_PULSE_MS` no longer has an effect.
+- The drawn cursor on those Wayland desktops glides to a click target only while somebody is at the computer, as Anthropic's does on X11 (sub-patch 10e hands Anthropic's own presence check to `js/cu_wl_glow.js`); otherwise it jumps there and the click does not wait. Settings -> Extra -> Cowork (Linux) -> Computer Use describes both.
+
+### Automated `/update` pull requests
+
+- When a release run fails before publishing, `auto-update.yml` runs `/update <version>` headless in a container with a read-only token, re-runs the gates, and opens a draft pull request (verification table, session report, "Needs maintainer sign-off" list). Merging it triggers the release via `auto-update-release.yml`.
+- Needs the repository setting "Allow GitHub Actions to create and approve pull requests" and the secret `CLAUDE_TOKEN_CI`; without the setting, the branch is pushed and the tracking issue links to open the PR by hand. Start or smoke-test by hand with `gh workflow run auto-update.yml -f version=<version> [-f mode=smoke]`.
+- The run also checks out the seven Computer Use repositories (`cu-atspi`, `cu-overlay`, `cu-abort-watch`, `x11-bridge`, `wlroots-bridge`, `gnome-bridge`, `kwin-portal-bridge`). When an upstream change needs an adjustment there, the session commits in them and the publish job pushes those commits to each repository's `main` with a per-repository deploy key (secrets `BRIDGE_KEY_<NAME>`), only when that repository's own checks are green; the PR body lists them under "Bridge commits". They ship with the next release.
+
+## 2026-12-10
+
+### Upstream v19.9903.0 compatibility update
+
+- Updated patches, Computer Use runtime helpers, test harnesses, and baselines for **Claude Desktop v19.9903.0** (Electron 45.7.0, Claude Code CLI 2.1.341, Agent SDK 0.3.341).
+- **Patch & CU runtime re-fits:** updated [`fix_updater_state_linux.nim`](patches/linux/fix_updater_state_linux.nim) (outer `heldForAdmin` ternary), [`add_feature_window_transparency.nim`](patches/community/add_feature_window_transparency.nim) (`getDefaultWindowOptions(a.props)` pop-out arg), [`add_feature_auto_archive_grace_ion.nim`](patches/community/add_feature_auto_archive_grace_ion.nim) (`var` declarations and top-level `var` alias resolution in Rolldown-built `ion-dist`), [`fix_computer_use_linux.nim`](patches/linux/fix_computer_use_linux.nim) (`4h` nested win32 guard, `15d` comma-separated `xd` local, `17f` extracted dialog-tracking helper), [`js/cu_linux_executor.js`](js/cu_linux_executor.js) (new `claude-ui-generated://page/cu-glow/` and `mkdtemp` glow window URLs), and [`js/cu_handler_injection.js`](js/cu_handler_injection.js) (`app_read_element` lock exemption and `\p{Default_Ignorable_Code_Point}` display-name guard).
+- Refreshed the GrowthBook flag catalog (`1,751` entries, `CATALOG_EXPECTED = 1751` in [`js/growthbook_overrides.js`](js/growthbook_overrides.js) and [`docs/claude-desktop-extra.jsonc`](docs/claude-desktop-extra.jsonc)), **Extra → Deployment** schema (`274` `flatKey`s and all 8 `inferenceProvider` options incl. `anthropicAws`, `anthropicGoogleCloud`, `mantle` in [`js/extra_settings_main.js`](js/extra_settings_main.js)), `baseline/*` audits, and strict predicate/refusal census baselines.
+
+### Sessions in the sidebar (thanks @dcelasun, #374)
+
+- Added [`add_feature_sidebar_sessions.nim`](patches/community/add_feature_sidebar_sessions.nim): a **Sessions** row right after **Search** in the Chat and Code tab sidebars (manageable in **Edit sidebar** — both Code modal and Chat inline edit — and **More**) opens the full list with **Active** and **Archived** tabs (`/recents` on Chat, `/epitaxy/sessions` or `/code/sessions` on Code). Settings -> Extra -> Community Features -> Code -> **Sessions in the sidebar** (off by default, applies live); the `.jsonc` key `sidebarSessions` locks it. Guide: [docs/sidebar-sessions.md](docs/sidebar-sessions.md).
+
+### Extra -> Community Features UI
+
+- Collapsed large configuration sections (**Jira issue tracker**, **Code session instructions**, **Trusted Auto-fix PR authors**) behind **Configure** / **Edit** toggles in **Settings -> Extra -> Community Features** (auto-expanding Jira when enabled unconfigured).
+
+### Configurable Code session instructions limit (thanks @VitzS7, #372)
+
+- Raised the default **Code session instructions** limit from `20000` to `50000` characters and made it configurable via `codeSessionInstructionsMaxChars` (`1000`-`500000` in `claude-desktop-extra.jsonc` or `.json`, `.jsonc` wins, invalid values keep `50000` with a row warning). The editor's `maxLength` and status line follow the active limit. Guide: [docs/code-session-instructions.md](docs/code-session-instructions.md).
+
+### Upstream v18.57950.2 compatibility update
+
+- Updated patches, test harnesses, and baselines for **Claude Desktop v18.57950.2** (Electron 45.6.1, Claude Code CLI 2.1.341, Agent SDK 0.3.341).
+- **Patch & harness re-fits:** updated [`add_feature_allow_non_anthropic_models.nim`](patches/community/add_feature_allow_non_anthropic_models.nim) (sub-patch E dotted `supportedFeatures()` callee), [`add_feature_auto_archive_grace.nim`](patches/community/add_feature_auto_archive_grace.nim) (sub-patch G minified `assessRemoval` call), [`add_feature_auto_archive_grace_ion.nim`](patches/community/add_feature_auto_archive_grace_ion.nim) (optional mouse-capture handlers on session-rail `<aside>`), [`add_feature_jira_tracker.nim`](patches/community/add_feature_jira_tracker.nim) (sub-patch B `.peek()` / `LocalSessionManager` await), [`add_feature_session_start_always_allow.nim`](patches/community/add_feature_session_start_always_allow.nim) (scope matcher export lookup to `apiSrc`), [`add_growthbook_overrides.nim`](patches/core/add_growthbook_overrides.nim) (wider setter tail span), [`fix_computer_use_linux.nim`](patches/linux/fix_computer_use_linux.nim) (`4f` registration wrapper, `15d` `clipboardIsBack` preamble), and [`fix_renderer_gone_suppressed_log.nim`](patches/linux/fix_renderer_gone_suppressed_log.nim) (nested `clean-exit` sibling-deaths guard), plus `scripts/census_lex.py` (CJS module wrapper + `...` spread before regex) and the affected `community`/`linux` test harnesses.
+- Refreshed the GrowthBook flag catalog (`1,694` store-consulted flags, numerically sorted in [`js/growthbook_overrides.js`](js/growthbook_overrides.js) and [`docs/claude-desktop-extra.jsonc`](docs/claude-desktop-extra.jsonc)), **Extra → Deployment** schema (`261` `flatKey`s in [`js/extra_settings_main.js`](js/extra_settings_main.js)), `baseline/*` audits, and strict predicate/refusal census baselines.
+- Retired [`fix_quick_entry_ready_wayland.nim`](patches/linux/fix_quick_entry_ready_wayland.nim) (`38` Linux / `12` core / `30` community = `80` total patches): upstream v18.57950.2 now natively waits on `did-finish-load` on Ozone Wayland instead of `ready-to-show` (verified in headless `sway`).
+
+## 2026-12-09
+
+### Code session instructions (thanks @VitzS7, #371)
+
+- Added [`add_feature_code_session_instructions.nim`](patches/community/add_feature_code_session_instructions.nim) (`79 -> 80` patches): a **Code session instructions** editor in Settings -> Extra -> Community Features -> Code. Its text is added to the system prompt of every new Code session, after Anthropic's prompt and the app's own additions and before organization instructions, through the same session option upstream uses for those. Empty by default (= upstream); the `.jsonc` key `codeSessionInstructions` locks it. Side chats do not get it. Idea from [tweakcc](https://github.com/Piebald-AI/tweakcc)'s system prompt customization. Guide: [docs/code-session-instructions.md](docs/code-session-instructions.md).
+
+## 2026-12-08
+
+### Consistent `pkgrel` in AppImage and tarball release filenames (#370)
+
+- AppImage releases (`Claude_Desktop-<version>-<pkgrel>-{x86_64,aarch64}.AppImage`, their `.zsync` files, and `X-AppImage-Version`) and pre-patched tarballs (`claude-desktop-<version>-<pkgrel>-linux{,-aarch64}.tar.gz`) now always include `-${PKGREL}` (including `-1`), matching `.deb`, `.rpm`, and `.pkg.tar.zst` assets. Updated CI packaging/release jobs, [`packaging/nix/package.nix`](packaging/nix/package.nix), [`site/index.html`](site/index.html), and `README.md` auto-update rules.
+
+### Per-profile tray identity (#369)
+
+- Added [`fix_profile_tray_identity.nim`](patches/core/fix_profile_tray_identity.nim) (`78 -> 79` patches, Linux-only): named profiles now show `Claude (<profile>)` in the system tray tooltip (SNI and XEmbed hover) and as a disabled header item at the top of the tray context menu (covering click-to-menu hosts such as GNOME AppIndicator). The default profile is unchanged, and the SNI `Id` stays `Claude_status_icon_1` so OS keyring (`safeStorage`) decryption is preserved.
+
+### About dialog & Help menu: Claude Desktop Extra identity (#366)
+
+- Added [`add_feature_about_extra.nim`](patches/core/add_feature_about_extra.nim) (`77 -> 78` patches, Linux-only): **Help → About Claude** now shows a **Claude Desktop Extra** rainbow-accented card below **Get support** with the installed release tag and package format (`cdb-release.json`, click-to-copy) plus **GitHub** and **Website** links, and the **Help** menu includes a **Claude Desktop Extra** entry directly below **About Claude**.
+- Follow-up (#366): removed the redundant **Help → Claude Desktop Extra** menu item; the identity card stays in **Help → About Claude**.
+
+### Community themes: ark-hangar, neon-rain and ink-seal (thanks @TT1nKer, #367)
+
+- Prebundled three dual light/dark community themes into **Settings -> Extra -> Themes** and the <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> Theme Picker (bringing the built-in catalog to `141` palettes and `50` backdrops), alongside their standalone configs under [`themes/`](themes/): `ark-hangar` in **Gaming** ([`js/gaming_themes.json`](js/gaming_themes.json), [`js/backdrop_scenes.js`](js/backdrop_scenes.js); see [`themes/ark-hangar/NOTICE.md`](themes/ark-hangar/NOTICE.md)), `neon-rain` in **Scenes** ([`js/scene_themes.json`](js/scene_themes.json), [`js/backdrop_scenes.js`](js/backdrop_scenes.js)), and `ink-seal` in **Common** ([`patches/core/add_feature_custom_themes.nim`](patches/core/add_feature_custom_themes.nim)).
+- Deduplicated `ark-hangar`'s embedded backdrop image from four inline copies down to one (~1.3 MB -> ~330 KB, works offline and under CSP in both 1P and 3P modes), removed `neon-rain`'s duplicate `darkSvg`, and gave `ark-hangar`'s scrollbar rules `!important` so they win over the theme engine's defaults.
+
+## 2026-12-05
+
+### Upstream v18.35363.2 compatibility update
+
+- Updated patches and baselines for **Claude Desktop v18.35363.2** (Electron 45.6.1, Claude Code CLI 2.1.335, Agent SDK 0.3.335).
+- **Upstreamed Linux `ion-dist` org-plugins path & platform ternary:** Anthropic now ships `linux:"/etc/claude-desktop/org-plugins"` and the `linux` mount-path branch in `ion-dist.asar`. Retired [`fix_ion_dist_linux.nim`](patches/linux/fix_ion_dist_linux.nim) (`78 -> 77` patches).
+- **Main-webview `clean-exit` recovery upstreamed:** upstream now recovers unexpected `clean-exit` renderer exits (`NNa(e)` and `clean-exit` grace in `render-process-gone`). Retired sub-patches A & B from [`fix_renderer_clean_exit_reload.nim`](patches/linux/fix_renderer_clean_exit_reload.nim) (issue #287), keeping sub-patch D's unresponsive-watchdog `SIGKILL` escalation on Linux (issue #299).
+- **Patch & test re-fits:** updated [`fix_computer_use_linux.nim`](patches/linux/fix_computer_use_linux.nim) (`13g` screenshot suffix text, `cu_glow` `show()` destructuring, `15b` tools/list cache key), [`fix_quick_entry_cli_toggle.nim`](patches/core/fix_quick_entry_cli_toggle.nim) (string telemetry argument), and [`add_feature_session_start_always_allow.nim`](patches/community/add_feature_session_start_always_allow.nim) (`startGates` condition), plus the Computer Use `linux` test harnesses and strict predicate/refusal census baselines.
+- Refreshed the GrowthBook flag catalog (`1,555` store-consulted flags, numerically sorted in [`js/growthbook_overrides.js`](js/growthbook_overrides.js) and [`docs/claude-desktop-extra.jsonc`](docs/claude-desktop-extra.jsonc)), **Extra → Deployment** schema (`248` `flatKey`s in [`js/extra_settings_main.js`](js/extra_settings_main.js)), `baseline/*` audits, and `docs/patches.md` / `site/index.html` (`77` patches).
+
 ## 2026-12-04
 
 ### Custom themes & Transparent window: clear hub chat scroll canvas

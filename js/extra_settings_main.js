@@ -389,6 +389,85 @@
     };
   }
 
+  // --- Code: instructions added to every Code session's system prompt --------
+  // patches/community/add_feature_code_session_instructions.nim calls
+  // globalThis.__cdbCodeSessionInstructions(options) right after upstream sets
+  // options.systemPrompt for a new Code session, and before upstream appends
+  // its organization instructions. Empty text (the default) leaves the options
+  // untouched, so the session is exactly upstream's. Read at every session
+  // start: a saved change reaches the next session.
+  var __cdbEx_CODE_INSTR_KEY = "codeSessionInstructions";
+  // The limit is a guard against a huge paste or a broken hand edit inflating
+  // every session, not a budget: codeSessionInstructionsMaxChars (.jsonc wins
+  // over .json, hand-edited only) moves it within [MIN, CEILING].
+  var __cdbEx_CODE_INSTR_MAX_KEY = "codeSessionInstructionsMaxChars";
+  var __cdbEx_CODE_INSTR_DEFAULT_MAX = 50000;
+  var __cdbEx_CODE_INSTR_MIN = 1000;
+  var __cdbEx_CODE_INSTR_CEILING = 500000;
+  function __cdbEx_codeInstructionsMax() {
+    var p = __cdbEx_paths();
+    var jsonc = __cdbEx_readFileKey(p.jsonc, __cdbEx_CODE_INSTR_MAX_KEY);
+    var raw = jsonc !== undefined ? jsonc : __cdbEx_readFileKey(p.json, __cdbEx_CODE_INSTR_MAX_KEY);
+    if (raw === undefined) return { max: __cdbEx_CODE_INSTR_DEFAULT_MAX };
+    if (typeof raw !== "number" || !Number.isInteger(raw) ||
+        raw < __cdbEx_CODE_INSTR_MIN || raw > __cdbEx_CODE_INSTR_CEILING) {
+      return { max: __cdbEx_CODE_INSTR_DEFAULT_MAX,
+        warning: __cdbEx_CODE_INSTR_MAX_KEY + " must be a whole number from " + __cdbEx_CODE_INSTR_MIN + " to " +
+          __cdbEx_CODE_INSTR_CEILING + "; using " + __cdbEx_CODE_INSTR_DEFAULT_MAX };
+    }
+    return { max: raw };
+  }
+  function __cdbEx_codeInstructionsPref() {
+    var p = __cdbEx_paths();
+    var limit = __cdbEx_codeInstructionsMax();
+    var jsonc = __cdbEx_readFileKey(p.jsonc, __cdbEx_CODE_INSTR_KEY);
+    var locked = jsonc !== undefined;
+    var raw = locked ? jsonc : __cdbEx_readFileKey(p.json, __cdbEx_CODE_INSTR_KEY);
+    var max = limit.max;
+    if (raw === undefined) return { text: "", locked: locked, max: max, warning: limit.warning, limitWarning: limit.warning };
+    if (typeof raw !== "string") {
+      return { text: "", locked: locked, max: max, warning: __cdbEx_CODE_INSTR_KEY + " must be a string; nothing is added", limitWarning: limit.warning };
+    }
+    if (raw.length > max) {
+      return { text: "", locked: locked, max: max,
+        warning: __cdbEx_CODE_INSTR_KEY + " is longer than " + max + " characters; nothing is added", limitWarning: limit.warning };
+    }
+    return { text: raw, locked: locked, max: max, warning: limit.warning, limitWarning: limit.warning };
+  }
+  // Same shapes as upstream's own organization-instructions append: a preset
+  // gets the text after its `append`, a custom prompt gets it as one more part.
+  // snapshot is turned off the way upstream does for organization instructions,
+  // so the CLI never pins a prompt built from an older text.
+  function __cdbEx_appendSystemPrompt(opts, text) {
+    var sp = opts.systemPrompt;
+    if (sp === undefined) {
+      opts.systemPrompt = { type: "preset", preset: "claude_code", append: text, snapshot: false };
+    } else if (typeof sp === "string" || Array.isArray(sp)) {
+      opts.systemPrompt = { type: "custom", prompt: [].concat(sp, [text]), snapshot: false };
+    } else if (sp && sp.type === "custom") {
+      opts.systemPrompt = Object.assign({}, sp,
+        { prompt: [].concat(typeof sp.prompt === "string" ? [sp.prompt] : sp.prompt, [text]), snapshot: false });
+    } else if (sp && typeof sp === "object") {
+      opts.systemPrompt = Object.assign({}, sp,
+        { append: sp.append ? sp.append + "\n\n" + text : text, snapshot: false });
+    }
+  }
+  if (process.platform === "linux") {
+    globalThis.__cdbCodeSessionInstructions = function (opts) {
+      try {
+        if (!opts || typeof opts !== "object") return;
+        var pref = __cdbEx_codeInstructionsPref();
+        if (pref.warning) __cdbEx_log("Code session instructions: " + pref.warning);
+        var text = pref.text.trim();
+        if (!text) return;
+        __cdbEx_appendSystemPrompt(opts, text);
+        __cdbEx_log("Code session instructions: " + text.length + " characters added to the session's system prompt");
+      } catch (e) {
+        __cdbEx_log("Code session instructions: " + (e && e.message ? e.message : String(e)) + " - session left untouched");
+      }
+    };
+  }
+
   // --- tray glyph: "Always use the white tray icon" (issue #305) -------------
   // patches/linux/fix_tray_icon_theme.nim makes upstream's tray-icon selector
   // ask globalThis.__cdbTrayAlwaysWhite() first: true picks the white glyph on
@@ -698,7 +777,7 @@
     // --- inference & connection ---------------------------------------------
     { key: "inferenceProvider", kind: "enum", group: "connection", scope: "3p",
       label: "Inference provider",
-      options: ["gateway", "vertex", "bedrock", "foundry", "anthropic"],
+      options: ["gateway", "vertex", "bedrock", "foundry", "anthropic", "anthropicAws", "anthropicGoogleCloud", "mantle"],
       note: "The key that turns 3P on. Clearing it leaves a config with no inference block, which boots 1P." },
     { key: "inferenceModels", kind: "models", group: "connection", scope: "3p",
       label: "Model list",
@@ -746,7 +825,7 @@
     { key: "inferenceGatewayApiKey", kind: "secret", group: "connection", scope: "3p", only: "gateway",
       label: "Gateway API key" },
     { key: "inferenceGatewayAuthScheme", kind: "enum", group: "connection", scope: "3p", only: "gateway",
-      label: "Gateway auth scheme", options: ["bearer", "x-api-key", "auto", "sso"] },
+      label: "Gateway auth scheme", options: ["bearer", "x-api-key"] },
     { key: "inferenceGatewayOidc", kind: "json", group: "connection", scope: "3p", only: "gateway", secret: true,
       label: "Gateway SSO IdP (OIDC)" },
     { key: "inferenceGatewayOidcAuthFlow", kind: "enum", group: "connection", scope: "3p", only: "gateway",
@@ -859,6 +938,17 @@
     { key: "inferenceBedrockWebIdentityRoleArn", kind: "text", group: "connection", scope: "3p", only: "bedrock",
       label: "IAM role for the Microsoft 365 add-in",
       note: "Role the Microsoft 365 add-in assumes with the user's Entra ID token (STS AssumeRoleWithWebIdentity); Claude Desktop itself does not read it (upstream gates this @next)." },
+    { key: "inferenceAnthropicAwsApiKey", kind: "secret", group: "connection", scope: "3p", only: "anthropicAws",
+      label: "AWS API key" },
+    { key: "inferenceAnthropicAwsRegion", kind: "text", group: "connection", scope: "3p", only: "anthropicAws",
+      label: "Workspace region", note: "AWS region for Claude Platform on AWS (e.g. us-west-2)." },
+    { key: "inferenceAnthropicAwsWorkspaceId", kind: "text", group: "connection", scope: "3p", only: "anthropicAws",
+      label: "Workspace ID", note: "Claude workspace ID on AWS (wrkspc_...)." },
+    { key: "inferenceAnthropicGoogleCloudProjectId", kind: "text", group: "connection", scope: "3p", only: "anthropicGoogleCloud",
+      label: "Google Cloud project ID" },
+    { key: "inferenceAnthropicGoogleCloudWorkspaceId", kind: "text", group: "connection", scope: "3p", only: "anthropicGoogleCloud",
+      label: "Claude workspace ID", note: "Claude workspace ID on Google Cloud (wrkspc_...)." },
+
     { key: "egressProxyUrl", kind: "text", group: "connection", scope: "both",
       label: "Proxy server URL",
       note: "Sends the app's and the agent's traffic through this HTTP proxy instead of the operating system's proxy settings; applies at the next app start." },
@@ -992,6 +1082,9 @@
     { key: "coworkEDRIntegrationVendor", kind: "text", group: "sandbox", scope: "both",
       label: "EDR Integration vendor ID",
       lock: "read from device management only and hidden in upstream's own wizard - deploy it through /etc/claude-desktop/managed-settings.json" },
+    { key: "coworkEDRIntegrationConfig", kind: "json", group: "sandbox", scope: "both",
+      label: "EDR Integration sensor configuration",
+      lock: "read from device management only and hidden in upstream's own wizard (availableInVersion @next, added in v18.35363.2) - deploy it through /etc/claude-desktop/managed-settings.json" },
     { key: "coworkFileReadCheck", kind: "json", group: "sandbox", scope: "3p",
       label: "File read check",
       lock: "undocumented upstream (available since v2.37337.1, public-undocumented) and hidden in its own wizard, which never shows it, so this page never writes it either" },
@@ -1028,9 +1121,9 @@
       label: "Default permission mode in Code",
       options: ["manual", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"],
       note: "Permission mode new Code sessions start in; upstream reads the older value default as manual (added in v6.28899.2, available since 6.6395.0)." },
-    { key: "claudeCodeManagedSettingsOverride", kind: "enum", group: "sandbox", scope: "3p",
-      label: "Replace Claude Code's managed settings", options: ["off", "cowork-only", "code-only", "both"],
-      note: "Where this configuration replaces the device's Claude Code managed settings: off = nowhere, cowork-only = Cowork and Chat, code-only = Code, both = Cowork, Chat and Code (upstream still reads cowork, code and all) (added in v6.28899.2, available since 6.6395.0)." },
+    { key: "overrideClaudeCodeSettings", kind: "json", group: "sandbox", scope: "3p",
+      label: "Override Claude Code settings",
+      lock: "public-undocumented and hidden in upstream's own wizard (availableInVersion @next, added in v18.35363.2) - sets aside managed settings on the person's computer" },
     { key: "autoModeRules", kind: "json", group: "sandbox", scope: "3p",
       label: "Auto mode rules",
       note: "JSON object { allow, soft_deny, hard_deny, environment, classifyAllShell } for Auto mode: rule lists for what it allows, blocks unless asked, always blocks and trusts, plus whether it checks every shell command; at most 16,384 characters (added in v6.28899.2, availableInVersion @next)." },
@@ -1135,9 +1228,12 @@
     { key: "artifactsWhiteboardEnabled", kind: "bool", group: "sandbox", scope: "3p",
       label: "Reserved setting 9 (Claude Docs/Slides/Designs editors: Whiteboard)",
       lock: "upstream titles it \"Reserved setting 9\" (public-undocumented, available since 6.6395.0, added in v6.28899.2); it belongs to the editors above, whose 3P switches are not documented yet, so this page never writes it" },
-    { key: "conversationServiceEnabled", kind: "bool", group: "sandbox", scope: "3p",
-      label: "Reserved setting 10 (conversation service)",
-      lock: "upstream titles it \"Reserved setting 10\" (public-undocumented, available since 6.6395.0, added in v6.28899.2) and no released session host reads it, so this page never writes it" },
+    { key: "newSessionRunnerPool", kind: "text", group: "sandbox", scope: "3p",
+      label: "Runner pool for new sessions",
+      lock: "public-undocumented (availableInVersion @next, added in v18.35363.2): no released session host reserves a runner pool, so this page never writes it" },
+    { key: "conversationServiceSecondaryEnabled", kind: "bool", group: "sandbox", scope: "3p",
+      label: "Reserved setting 14 (conversation service secondary)",
+      lock: "upstream titles it \"Reserved setting 14\" (public-undocumented, availableInVersion @next, added in v18.35363.2) for self-hosted sessions, so this page never writes it" },
     { key: "isArtifactAppsEnabled", kind: "bool", group: "sandbox", scope: "1p",
       label: "Allow installing artifacts as apps", note: "Added in v6.28899.2, available since 6.6395.0." },
     { key: "isArtifactAppPermissionsEnabled", kind: "bool", group: "sandbox", scope: "1p",
@@ -1156,6 +1252,66 @@
     { key: "screenRecordingEnabled", kind: "bool", group: "sandbox", scope: "1p", dflt: true,
       label: "Allow screen recording for Claude",
       note: "When false, Record a skill cannot record this computer's screen (added in v18.19841.1, availableInVersion @next)." },
+    { key: "autoUpdaterIdleRestartHours", kind: "int", group: "telemetry", scope: "3p", min: 1, max: 72,
+      label: "Auto-update hold while Claude is in front (hours)",
+      note: "Hours (1-72) an active Claude window can hold back a downloaded update on an idle device before restarting (added in v18.57950.2, availableInVersion @next)." },
+    { key: "liveArtifactsEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Allow Live Artifacts",
+      note: "When false, interactive live artifacts show only as saved pictures (added in v18.57950.2, availableInVersion @next)." },
+    { key: "projectCoordinatorEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Project coordinator",
+      note: "Gives Cowork projects a main coordinator chat that starts worker threads (added in v18.57950.2, availableInVersion @next)." },
+    { key: "usageTags", kind: "json", group: "telemetry", scope: "3p",
+      label: "Usage tags",
+      note: "Project tags (up to 16) attached to session telemetry when an OTLP endpoint is set (added in v18.57950.2, availableInVersion @next)." },
+    { key: "artifactsViewerActivityEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Reserved setting 27 (artifacts viewer activity)",
+      lock: "upstream titles it \"Reserved setting 27\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "desktopAppEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Reserved setting 21 (desktop app)",
+      lock: "upstream titles it \"Reserved setting 21\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "webAppEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Reserved setting 22 (web app)",
+      lock: "upstream titles it \"Reserved setting 22\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "mobileAppEnabled", kind: "bool", group: "sandbox", scope: "3p",
+      label: "Reserved setting 23 (mobile app)",
+      lock: "upstream titles it \"Reserved setting 23\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "managedProjects", kind: "json", group: "sandbox", scope: "3p",
+      label: "Managed projects",
+      lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "mcpFileDownloadsEnabled", kind: "bool", group: "connectors", scope: "3p", dflt: false,
+      label: "Allow file downloads from managed MCP servers",
+      lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "voiceModeEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow voice mode",
+      lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "skillScanningAllowedFingerprints", kind: "lines", group: "sandbox", scope: "3p",
+      label: "Reserved setting 28 (skill scanning allowed fingerprints)",
+      lock: "upstream titles it \"Reserved setting 28\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "strictSiteCheckEnabled", kind: "bool", group: "sandbox", scope: "1p",
+      label: "Strict site check",
+      lock: "public-undocumented (availableInVersion @next, added in v18.57950.2), so this page never writes it" },
+    { key: "artifactsDesignSystemsEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Allow design systems",
+      note: "Lets people add or pick a design system for Design and Slides (added in v19.9903.0)." },
+    { key: "artifactsDocsEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Reserved setting 29 (artifacts docs)",
+      lock: "upstream titles it \"Reserved setting 29\" (public-undocumented, added in v19.9903.0) for self-hosted sessions, so this page never writes it" },
+    { key: "artifactsSheetsEnabled", kind: "bool", group: "sandbox", scope: "3p",
+      label: "Reserved setting 30 (artifacts sheets)",
+      lock: "upstream titles it \"Reserved setting 30\" (public-undocumented, added in v19.9903.0) for self-hosted sessions, so this page never writes it" },
+    { key: "computerAccess", kind: "enum", group: "sandbox", scope: "3p",
+      label: "Computer access", options: ["off", "scheduled-tasks"],
+      lock: "public-undocumented (added in v19.9903.0) for self-hosted sessions, so this page never writes it" },
+    { key: "coworkFileCheckExportEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "File export through the file read check",
+      lock: "public-undocumented and hidden in upstream's own wizard (predicates.show returns false, added in v19.9903.0), so this page never writes it" },
+    { key: "coworkVmDiskSizeGB", kind: "int", group: "sandbox", scope: "3p", min: 10, max: 100,
+      label: "Workspace VM disk size (GB)",
+      note: "Size of each user's disk for Cowork's working files, 10 to 100 GB (10 if unset, added in v19.9903.0)." },
+    { key: "iosSimulatorEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow the iOS Simulator",
+      note: "macOS 15 or later with Xcode only; no effect on Linux (added in v19.9903.0)." },
     { key: "ExtensionSettings", kind: "json", group: "sandbox", scope: "both",
       label: "Administrator setting (browser extension policy)",
       lock: "internal-only upstream (hidden in its own wizard, read from the device's own configuration, availableInVersion @next in v5.1231.0), so this page never writes it" },
@@ -1190,6 +1346,9 @@
       note: "JSON array of { serverUrl } patterns, with * wildcards, that a plugin's remote MCP server may not connect to even when the allowed list admits it; in Code sessions configuration-file servers too. Up to 100 entries; unset or empty blocks none." },
     { key: "mcpPersistentAlwaysAllowEnabled", kind: "bool", group: "connectors", scope: "3p",
       label: "Allow persistent tool approvals", dflt: true },
+    { key: "mcpWriteToolsAlwaysAllowEnabled", kind: "bool", group: "connectors", scope: "3p", dflt: true,
+      label: "Allow persistent approvals for write tools",
+      note: "When false, users cannot choose Always allow outside Code for connector tools not marked read-only (added in v19.9903.0)." },
     { key: "mcpScheduledTaskApprovalLifetimeDays", kind: "int", group: "connectors", scope: "3p", max: 3650,
       label: "Scheduled-task tool approval lifetime (days)",
       note: "How many days a scheduled task may reuse a lasting MCP-tool approval before it asks again; blank changes nothing. Upstream also accepts 0 to remove the lasting option, which this page cannot write (available since v2.7032.0)." },
@@ -1202,6 +1361,9 @@
     { key: "mcpAppWidgetWriteToolsEnabled", kind: "bool", group: "connectors", scope: "3p",
       label: "Let widgets call write tools with no approval prompt",
       note: "Self-hosted sessions only: lets a widget call write tools without asking (added in v18.19841.1, availableInVersion 7.37095.0)." },
+    { key: "mcpAppLocalFrameEnabled", kind: "bool", group: "connectors", scope: "3p",
+      label: "Show connector widgets without claudemcpcontent.com",
+      note: "Self-hosted sessions only: draws widgets in the app's own frame when allowed (added in v18.35363.2, availableInVersion @next)." },
     { key: "mcpFileUploadsEnabled", kind: "bool", group: "connectors", scope: "3p",
       label: "Allow file uploads to managed MCP servers",
       note: "Self-hosted sessions only: allows sending session files to managed MCP servers (added in v18.19841.1, availableInVersion @next)." },
@@ -3908,6 +4070,43 @@
       if (typeof globalThis.__cdbGithubAlertsRefresh === "function") globalThis.__cdbGithubAlertsRefresh();
       return { ok: true, enabled: enabled, path: res.path };
     },
+    // Sessions sidebar row (patches/community/add_feature_sidebar_sessions.nim).
+    // Read on every page load; the set handler saves and asks the main half to
+    // re-run the page script in open windows (which removes the row when off).
+    "cdb-sidebar-sessions:read": function () {
+      var p = __cdbEx_paths();
+      var jsonc = __cdbEx_readFileKey(p.jsonc, "sidebarSessions");
+      var json = __cdbEx_readFileKey(p.json, "sidebarSessions");
+      return { ok: true, enabled: (jsonc === undefined ? json : jsonc) === true,
+        lockedByJsonc: jsonc !== undefined ? true : null };
+    },
+    "cdb-sidebar-sessions:set": function (enabled) {
+      if (typeof enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+      if (__cdbEx_readFileKey(__cdbEx_paths().jsonc, "sidebarSessions") !== undefined) {
+        return { ok: false, lockedByJsonc: true, error: "sidebarSessions is set in claude-desktop-extra.jsonc - edit that file to change it" };
+      }
+      var res = __cdbEx_writeCfg(function (cfg) {
+        if (enabled) cfg.sidebarSessions = true;
+        else delete cfg.sidebarSessions;
+      });
+      if (!res.ok) return res;
+      if (typeof globalThis.__cdbSidebarSessionsRefresh === "function") globalThis.__cdbSidebarSessionsRefresh();
+      return { ok: true, enabled: enabled, path: res.path };
+    },
+    "cdb-sidebar-sessions:pinned-read": function () {
+      var p = __cdbEx_paths();
+      return { ok: true, pinned: __cdbEx_readFileKey(p.json, "sidebarSessionsPinned") !== false };
+    },
+    "cdb-sidebar-sessions:pinned-set": function (pinned) {
+      if (typeof pinned !== "boolean") return { ok: false, error: "pinned must be a boolean" };
+      var res = __cdbEx_writeCfg(function (cfg) {
+        if (pinned) delete cfg.sidebarSessionsPinned;
+        else cfg.sidebarSessionsPinned = false;
+      });
+      if (!res.ok) return res;
+      if (typeof globalThis.__cdbSidebarSessionsRefresh === "function") globalThis.__cdbSidebarSessionsRefresh();
+      return { ok: true, pinned: pinned, path: res.path };
+    },
     "cdb-alert-icons:read": function () {
       var p = __cdbEx_paths();
       var jsonc = __cdbEx_readFileKey(p.jsonc, "githubAlertIcons");
@@ -4251,6 +4450,30 @@
       return { ok: true, entries: normalized, path: res.path };
     },
 
+    "cdb-code-instructions:read": function () {
+      var s = __cdbEx_codeInstructionsPref();
+      return { ok: true, text: s.text, max: s.max, warning: s.warning || null, lockedByJsonc: s.locked };
+    },
+
+    "cdb-code-instructions:set": function (text) {
+      if (typeof text !== "string") return { ok: false, error: "the instructions must be text" };
+      var pref = __cdbEx_codeInstructionsPref();
+      if (text.length > pref.max) {
+        return { ok: false, error: "the instructions are longer than " + pref.max + " characters" };
+      }
+      if (pref.locked) {
+        return { ok: false, lockedByJsonc: true,
+          error: __cdbEx_CODE_INSTR_KEY + " is set in claude-desktop-extra.jsonc - edit that file to change it" };
+      }
+      var trimmed = text.trim();
+      var res = __cdbEx_writeCfg(function (cfg) {
+        if (trimmed) cfg[__cdbEx_CODE_INSTR_KEY] = text;
+        else delete cfg[__cdbEx_CODE_INSTR_KEY];
+      });
+      if (!res.ok) return res;
+      return { ok: true, text: trimmed ? text : "", max: pref.max, warning: pref.limitWarning || null, path: res.path };
+    },
+
     "cdb-flags:catalog": function () {
       var catalog = __cdbEx_catalog();
       if (!catalog) {
@@ -4447,6 +4670,37 @@
       __cdbEx_log("applied config id " + (wanted || "(none)") + " in " + paths.metaFile);
       var after = __cdbEx_deployState();
       return { ok: true, appliedId: wanted, expected: after.expected, path: paths.metaFile };
+    },
+
+    // The Ollama line under "Gateway base URL" (issue #377): the version of an
+    // Ollama server at the gateway address and the context each loaded model
+    // runs with - Ollama's default is far below one Chat or Code request. Takes
+    // NO argument from the page: the address is read from the configuration in
+    // effect (the managed policy file when it is the source, else the applied
+    // entry), and only a gateway on this machine is ever asked - never a remote
+    // one. The probe (js/ollama_probe.js) sends no key and settles within 3 s;
+    // ollama: null means "say nothing".
+    "cdb-deploy:ollama": function () {
+      var none = { ok: true, ollama: null };
+      var probe = globalThis.__cdbOllamaProbe;
+      if (!probe || typeof probe.probe !== "function") return none;
+      var s = __cdbEx_deployState();
+      var cfg = null;
+      if (s.source === "managed") {
+        var m = __cdbEx_readJson(__cdbEx_ETC_FILE);
+        cfg = m.value || null;
+      } else if (s.source === "local") {
+        cfg = s.local.values;
+      }
+      if (!cfg || cfg.inferenceProvider !== "gateway") return none;
+      var url = typeof cfg.inferenceGatewayBaseUrl === "string" ? cfg.inferenceGatewayBaseUrl.trim() : "";
+      if (!url || !probe.originOf(url) || !probe.loopback(url)) return none;
+      return probe.probe(url, { version: true }).then(function (r) {
+        if (!r) return none;
+        return { ok: true, ollama: { version: r.version, models: r.models.map(function (x) {
+          return { name: x.name, context: x.context, gpuPercent: x.gpuPercent };
+        }) } };
+      }, function () { return none; });
     },
 
     // The escape hatch for keys this page renders as JSON, and the honest view of
@@ -4777,6 +5031,8 @@
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "Computer Use app controls are Linux only" }; };
       } else if (ch.indexOf("cdb-autofix-author:") === 0) {
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Auto-fix author option is Linux only" }; };
+      } else if (ch.indexOf("cdb-code-instructions:") === 0) {
+        __cdbEx_handlers[ch] = function () { return { ok: false, error: "Code session instructions are Linux only" }; };
       } else if (ch.indexOf("cdb-tray:") === 0) {
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "the tray icon switch is Linux only" }; };
       } else if (ch.indexOf("cdb-archive-grace:") === 0) {
@@ -4789,6 +5045,8 @@
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "message input appearance is Linux only" }; };
       } else if (ch.indexOf("cdb-github-alerts:") === 0 || ch.indexOf("cdb-alert-icons:") === 0) {
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "GitHub alert callouts are Linux only" }; };
+      } else if (ch.indexOf("cdb-sidebar-sessions:") === 0) {
+        __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Sessions sidebar row is Linux only" }; };
       }
     });
   }

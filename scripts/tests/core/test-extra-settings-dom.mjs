@@ -36,6 +36,8 @@ import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unescapeHtml } from "../lib/unescape-html.mjs";
+import vm from "node:vm";
+import { createRequire } from "node:module";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PAGE_JS = readFileSync(join(ROOT, "js/extra_settings_page.js"), "utf8");
@@ -460,6 +462,19 @@ async function featuresPanel(featuresItem) {
     sbox.value = ""; sbox.dispatchEvent(new Event("input", { bubbles: true }));
     await sleep(30);
 
+    // The Community Features row agrees with the routing state too.
+    for (const [routing, want] of [
+      [{ ok: false, reason: "another gateway is configured: ANTHROPIC_BASE_URL points to https://llm.corp.example" },
+        "on, but not listed right now - 2 models from 1 provider (another gateway is configured: ANTHROPIC_BASE_URL points to https://llm.corp.example)"],
+      [{ ok: false, starting: true, reason: "the local forwarder is starting" }, "on - 2 models from 1 provider (listed once the local forwarder has started)"],
+      [{ ok: true, reason: "" }, "on - 2 models from 1 provider"]]) {
+      window.__customModelsState = { ok: true, enabled: true, configured: true, lockedByJsonc: false, source: "json", surfaces: ["code"], models: 2,
+        providers: [{ id: "deepseek", models: 2, keyOk: true }], routing };
+      featuresItem.click();
+      await sleep(120);
+      const rr = rowOf(document.querySelector(".cdbx-panel"));
+      ok(rr.querySelector(".cdbx-state").textContent === want, "Community Features row, routing " + JSON.stringify(routing) + ": " + rr.querySelector(".cdbx-state").textContent);
+    }
     window.__customModelsState = { ok: true, enabled: false, configured: false, lockedByJsonc: false, source: "default", surfaces: ["code"], models: 0, providers: [] };
     window.__cmConfig = { ok: true, enabled: false, configured: false, lockedByJsonc: false, source: "default",
       surfaces: ["code"], models: 0, providers: [], paths: {} };
@@ -513,10 +528,49 @@ async function featuresPanel(featuresItem) {
     await sleep(120);
   }
 
+  const instr = panel.querySelector('#cdbx-code-instructions');
+  ok(!!instr, "renders the Code session instructions editor");
+  if (instr) {
+    const row = instr.closest(".cdbx-row");
+    const foldBtn = row.querySelector(".cdbx-fold-btn");
+    const foldBody = document.getElementById("cdbx-code-instructions-body");
+    const save = Array.from(row.querySelectorAll("button")).find(function (b) { return b.textContent === "Save instructions"; });
+    ok(!!foldBtn && !!foldBody && foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false",
+       "instructions editor starts collapsed behind its Edit button");
+    ok(/off - sessions are Anthropic's \(limit 50000\)/.test(row.textContent), "instructions status is visible while collapsed");
+    foldBtn.click();
+    ok(foldBody.hidden === false && foldBtn.getAttribute("aria-expanded") === "true", "clicking Edit expands instructions editor");
+    ok(instr.value === "" && /off - sessions are Anthropic's/.test(row.textContent), "instructions default empty and say they are off");
+    ok(instr.maxLength === 50000 && /\(limit 50000\)/.test(row.textContent), "instructions editor adopts the 50000 limit on load");
+    ok(!!row.querySelector('label[for="cdbx-code-instructions"]'), "instructions editor has an accessible label");
+    ok(/Empty by default, which leaves sessions as Anthropic ships them/.test(row.textContent), "editor says empty equals upstream");
+    instr.value = "Answer in Portuguese.";
+    save.click(); save.click();
+    await sleep(60);
+    ok(window.__instrCalls.length === 1 && window.__instrCalls[0] === "Answer in Portuguese.",
+       "instructions save sends the text once");
+    ok(/21 characters added to new Code sessions/.test(row.textContent) && /\(limit 50000\)/.test(row.textContent), "saved status reports the size and limit");
+    ok(!restartUp(row), "instructions apply without restart");
+    instr.value = "bad"; save.click(); await sleep(60);
+    ok(/Could not save the instructions/.test(row.textContent) && instr.value === "bad" && !save.disabled,
+       "failed save keeps the draft for retry");
+    instr.value = ""; save.click(); await sleep(60);
+    ok(window.__instrCalls[2] === "" && /off - sessions are Anthropic's/.test(row.textContent), "clearing turns it off");
+    foldBtn.click();
+    ok(foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses instructions editor");
+  }
+
   const author = panel.querySelector('#cdbx-autofix-authors');
   ok(!!author, "renders trusted-author list editor");
   if (author) {
-    const row = author.closest(".cdbx-row"), save = row.querySelector("button");
+    const row = author.closest(".cdbx-row");
+    const foldBtn = row.querySelector(".cdbx-fold-btn");
+    const foldBody = document.getElementById("cdbx-autofix-authors-body");
+    const save = Array.from(row.querySelectorAll("button")).find(function (b) { return b.textContent === "Save trusted authors"; });
+    ok(!!foldBtn && !!foldBody && foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false",
+       "trusted-author editor starts collapsed behind its Edit button");
+    foldBtn.click();
+    ok(foldBody.hidden === false && foldBtn.getAttribute("aria-expanded") === "true", "clicking Edit expands trusted-author editor");
     ok(author.value === "", "additional trust list defaults empty");
     ok(!!row.querySelector('label[for="cdbx-autofix-authors"]'), "editor has an accessible label");
     ok(/^Lets Auto-fix also handle PRs opened by other GitHub users or bots\./.test(row.querySelector(".cdbx-note").textContent) &&
@@ -534,6 +588,8 @@ async function featuresPanel(featuresItem) {
     ok(/Could not save trusted authors/.test(row.textContent) && author.value === "invalid" && !save.disabled,
        "failed save retains draft and reports error for retry");
     author.value = "";
+    foldBtn.click();
+    ok(foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses trusted-author editor");
   }
 
   // --- Load large sessions in full: opt-in, NOT live, numbers shown but not edited
@@ -1103,7 +1159,7 @@ async function featuresPanel(featuresItem) {
         return !own || n.closest(".cdbx-group") === g;
       }).map(function (n) { return n.textContent; });
     };
-    ok(titlesIn(topGroups[0], true).join("|") === "Panel tabs|Files quick open|Diff view modes|Load large sessions in full|Native dialog with 'Allow always' for starting other sessions|Jira issue tracker",
+    ok(titlesIn(topGroups[0], true).join("|") === "Sessions in the sidebar|Panel tabs|Files quick open|Diff view modes|Load large sessions in full|Code session instructions|Native dialog with 'Allow always' for starting other sessions|Jira issue tracker",
        "Code rows in order, the session dialog before the subgroup: " + titlesIn(topGroups[0], true).join("|"));
     ok(titlesIn(subGroup[0]).join("|") === "Trusted Auto-fix PR authors|Auto-fix notices: ready to merge, comments after merge|Auto-archive delay after a PR merges or closes",
        "Pull requests rows: " + titlesIn(subGroup[0]).join("|"));
@@ -1302,6 +1358,30 @@ async function featuresPanel(featuresItem) {
     window.__ghAlertsState = undefined;
     window.__ghIconsState = undefined;
   }
+  // Sessions in the sidebar: toggles live in Community Features, and hides on
+  // the downstream Windows build when main answers "Linux only".
+  {
+    const ssSel = '.cdbx-switch[aria-label="Sessions in the sidebar"]';
+    const sp = document.querySelector(".cdbx-panel");
+    const ss = sp && sp.querySelector(ssSel);
+    ok(!!ss, "renders the Sessions in the sidebar switch");
+    if (ss) {
+      ok(ss.getAttribute("aria-checked") === "false", "Sessions in the sidebar starts off by default");
+      ss.click();
+      await sleep(40);
+      ok((window.__sidebarSessionsCalls || []).join(",") === "true" && ss.getAttribute("aria-checked") === "true",
+         "Sessions in the sidebar toggles live");
+      ss.click();
+      await sleep(40);
+      ok(ss.getAttribute("aria-checked") === "false", "and Sessions in the sidebar restores cleanly");
+    }
+    window.__sidebarSessionsState = { ok: false, error: "the Sessions sidebar row is Linux only" };
+    featuresItem.click();
+    await sleep(150);
+    const wp3 = document.querySelector(".cdbx-panel");
+    ok(!wp3.querySelector(ssSel), "win32 ('Linux only'): Sessions in the sidebar switch hides");
+    window.__sidebarSessionsState = undefined;
+  }
   // Jira issue tracker: the i beside the token label holds the scope list (hover or focus shows it,
   // a click pins it, Escape or a click outside closes it); Test connection reports one line per feature.
   featuresItem.click();
@@ -1309,6 +1389,13 @@ async function featuresPanel(featuresItem) {
   const jiraToken = document.getElementById("cdbx-jira-token");
   ok(!!jiraToken, "renders the Jira card");
   if (jiraToken) {
+    const card = jiraToken.closest(".cdbx-row");
+    const jiraFoldBtn = card.querySelector(".cdbx-fold-btn");
+    const jiraFoldBody = document.getElementById("cdbx-jira-config");
+    ok(!!jiraFoldBtn && !!jiraFoldBody && jiraFoldBody.hidden === true && jiraFoldBtn.getAttribute("aria-expanded") === "false",
+       "Jira config starts collapsed behind its Configure button");
+    jiraFoldBtn.click();
+    ok(jiraFoldBody.hidden === false && jiraFoldBtn.getAttribute("aria-expanded") === "true", "clicking Configure expands Jira config");
     const field = jiraToken.closest(".cdbx-jira-field");
     const info = field && field.querySelector('button[aria-label="Which scopes the token needs"]');
     const pop = info && document.getElementById(info.getAttribute("aria-controls") || "");
@@ -1343,7 +1430,6 @@ async function featuresPanel(featuresItem) {
       document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
       ok(!shown(), "a click outside closes it");
     }
-    const card = jiraToken.closest(".cdbx-row");
     const testBtn = Array.prototype.filter.call(card.querySelectorAll("button"), function (b) { return b.textContent === "Test connection"; })[0];
     testBtn.click();
     await sleep(80);
@@ -1374,6 +1460,8 @@ async function featuresPanel(featuresItem) {
        "a new site says the token was cleared: " + state.textContent);
     ok(window.__jiraSets.length === 2 && !("token" in window.__jiraSets[1]), "no extra IPC: one pref:set per save");
     window.__jiraSetRes = null;
+    jiraFoldBtn.click();
+    ok(jiraFoldBody.hidden === true && jiraFoldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses Jira config");
   }
 }
 
@@ -1718,7 +1806,7 @@ async function drawnCursorRow(cuItem, flagsItem) {
        "  inside Computer Use, after our own switches");
     ok(row.querySelector(".cdbx-id").textContent === "Drawn cursor in the glowAnthropic flag " + ID, "  titled, with the flag id: " + row.querySelector(".cdbx-id").textContent);
     const notes = Array.from(row.querySelectorAll(".cdbx-note")).map(function (n) { return n.textContent; }).join(" ");
-    ok(/GrowthBook flag 1916550538, not a switch of this package/.test(notes) && /thin rim/.test(notes) && /arrow glides to each click target/.test(notes) &&
+    ok(/GrowthBook flag 1916550538, not a switch of this package/.test(notes) && /the glow also shows an arrow/.test(notes) && /arrow glides to each click target/.test(notes) &&
        /about half a second per click/.test(notes), "  says what it is and does");
     ok(/wherever the glow is shown: X11 with a compositing manager, and sway, Hyprland, niri, KDE Plasma and GNOME \(Wayland\) when the bundled bridge draws the glow/.test(notes) &&
        /none on a background display, on X11 without a compositing manager, or with the glow switched off/.test(notes),
@@ -1918,7 +2006,7 @@ async function cuGlowRow(cuItem) {
     ok(row.querySelector(".cdbx-id").textContent === "Show the glow while Claude uses the computer", "  titled: " + row.querySelector(".cdbx-id").textContent);
     const note = row.querySelector(".cdbx-note").textContent;
     ok(/Off: no glow, rim or drawn cursor; Computer Use itself works the same/.test(note) && /Applies from the next Computer Use task/.test(note) &&
-       /sway, Hyprland, niri and KDE Plasma \(Wayland\) show it when the bundled bridge can draw it/.test(note) &&
+       /sway, Hyprland, niri, KDE Plasma and GNOME \(Wayland\) show it when the bundled bridge can draw it/.test(note) &&
        /A KDE bridge without the glow overlay keeps drawing its own glow/.test(note), "  says what off does, when it applies, and the older-KDE-bridge exception");
     ok(!/\u2014/.test(row.textContent), "  no U+2014 dash");
     ok(sw.getAttribute("aria-checked") === "true" && /^on - the glow shows while Claude uses the computer$/.test(row.querySelector(".cdbx-state").textContent),
@@ -2872,7 +2960,8 @@ async function modelsPanel(modelsItem) {
         userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true }
     ],
     paths: { json: "/home/u/.config/Claude/claude-desktop-extra.json", jsonc: "/home/u/.config/Claude/claude-desktop-extra.jsonc",
-      secrets: "/home/u/.config/Claude/custom-models/secrets.json", routes: "/home/u/.config/Claude/custom-models/routes.json" },
+      secrets: "/home/u/.config/Claude/custom-models/secrets.json" },
+    routing: { ok: true, reason: "" },
     providers: [
       { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", locked: false, keyOk: true, keySource: "stored", preset: "deepseek", modelsUrl: "https://api.deepseek.com/v1/models", effort: ["low", "high", "max"], context: "1m",
         models: [{ id: "deepseek-flash", alias: "claude-deepseek-flash", listedAs: ["claude-deepseek-flash[1m]"], name: "DeepSeek Flash", description: "", vision: true, thinking: true, context: "1m", effort: ["low", "high", "max"], effortDefault: "max", badge: "",
@@ -2920,8 +3009,43 @@ async function modelsPanel(modelsItem) {
     await sleep(200);
   }
   ok(/reach open sessions at once/.test(panel.querySelector(".cdbx-models-files").textContent) &&
-     /custom-models\/routes\.json/.test(panel.querySelector(".cdbx-models-files").textContent),
-     "the footer says routing is live and names the routes file");
+     !/routes\.json/.test(panel.querySelector(".cdbx-models-files").textContent),
+     "the footer says routing is live (no routes file any more)");
+  {
+    // Routing on: one plain sentence about the local forwarder, under the switch.
+    const note = panel.querySelectorAll(".cdbx-models-status .cdbx-models-routing");
+    ok(note.length === 1 && !note[0].classList.contains("cdbx-models-warn") &&
+       /requests pass through a local forwarder inside this app/.test(note[0].textContent) &&
+       /every other request goes on to Anthropic unchanged/.test(note[0].textContent),
+       "routing on: the Models panel says the Code tab's requests pass through a local forwarder: " + (note[0] && note[0].textContent));
+    ok(note.length === 1 && !/Remote Control/.test(note[0].textContent), "routing on: the forwarder note does not repeat the Remote Control sentence");
+    const LIMITS = [
+      "Custom models run in local Code sessions on this computer only - not in Chat, SSH, WSL or Cowork sessions. To run Chat and Cowork on your own models, use third-party inference (Extra -> Deployment); it replaces the claude.ai login for this profile.",
+      "A Code session has either custom models or Remote Control. Turning Remote Control on in a session on a Claude model restarts it without custom models; its background shell commands stop. A session on a custom model cannot turn it on.",
+      "Programs started inside a Code session (shell commands, hooks, MCP servers) can reach the local forwarder and use these providers.",
+      "Custom models that are not listed as 1M share one context size per session: the smallest one declared."];
+    window.__cmLimits = LIMITS;
+    const lim = panel.querySelectorAll(".cdbx-models-limits li");
+    ok(lim.length === 4 && Array.from(lim).every((li, i) => li.textContent === LIMITS[i]) &&
+       (panel.textContent.match(/restarts it without custom models/g) || []).length === 1,
+       "switch on: the limits note lists the four restrictions, the either-or said once: " + Array.from(lim).map((x) => x.textContent).join(" | "));
+    const depLink = panel.querySelector(".cdbx-models-limits li .cdbx-link");
+    ok(!!depLink && depLink.textContent === "Deployment" && panel.querySelectorAll(".cdbx-models-limits li .cdbx-link").length === 1,
+       "the limits note links the word Deployment (and only that) to the Deployment panel");
+    const ua = fieldControl(panel, "User-Agent");
+    void ua;
+  }
+  {
+    // The User-Agent help names what the forwarder sends by default.
+    panel.querySelector(".cdbx-models-add-provider").click();
+    await sleep(30);
+    const uf = panel.querySelector(".cdbx-models-form-provider-new");
+    const uaRow = Array.from(uf.querySelectorAll(".cdbx-models-field")).find((r) => r.querySelector(".cdbx-id").textContent === "User-Agent");
+    const uaHelp = uaRow && uaRow.querySelector(".cdbx-note");
+    ok(!!uaHelp && /Empty: "node" \(what the local forwarder and the app send by default\)/.test(uaHelp.textContent) && !/Bun/.test(uaHelp.textContent),
+       "the User-Agent help names \"node\" as the empty default, not Bun: " + (uaHelp && uaHelp.textContent));
+    Array.from(uf.querySelectorAll("button")).find((b) => b.textContent === "cancel").click();
+  }
   {
     // Like every panel, it ends in the files behind it, as links.
     const links = Array.from(panel.querySelectorAll(".cdbx-pathrow .cdbx-pathlink")).map((b) => b.textContent);
@@ -2985,6 +3109,22 @@ async function modelsPanel(modelsItem) {
   await sleep(40);
   ok(window.__cmWrites.indexOf("announce-set:false") >= 0, "switching it off writes false: " + JSON.stringify(window.__cmWrites));
   window.__cmWrites = [];
+  {
+    const rc = panel.querySelector("button.cdbx-models-prefer-rc-box.cdbx-switch[role=switch]");
+    ok(!!rc && rc.getAttribute("aria-checked") === "false" && !rc.disabled && !rc.title &&
+       rc.getAttribute("aria-label") === "prefer Remote Control in new sessions", "Prefer Remote Control is a switch, off by default");
+    ok(panel.querySelector("button.cdbx-models-announce-box").closest(".cdbx-row").nextElementSibling === rc.closest(".cdbx-row"), "it sits right after the announce row");
+    ok(/Prefer Remote Control in new sessions/.test(rc.closest(".cdbx-row").textContent) &&
+       rc.closest(".cdbx-row").querySelector(".cdbx-note").textContent === "A Code session has either custom models or Remote Control. With this on and the app's own \"Remote Control on by default\" setting, new sessions on a Claude model start without custom models, so that Remote Control can connect. Sessions you start on a custom model keep custom models." &&
+       /Sessions you start on a custom model keep custom models\./.test(rc.closest(".cdbx-row").textContent), "its title and note are shown");
+    rc.click();
+    ok(rc.disabled, "the switch is disabled while the call runs");
+    await sleep(40);
+    ok(window.__cmWrites.indexOf("prefer-rc-set:true") >= 0, "switching it on writes true: " + JSON.stringify(window.__cmWrites));
+    ok(((document.querySelector(".cdbx-toast") || {}).textContent || "") === "New sessions on a Claude model start without custom models, for Remote Control",
+       "the toast says what the switch guarantees: " + ((document.querySelector(".cdbx-toast") || {}).textContent || ""));
+    window.__cmWrites = [];
+  }
   ok(/handed to each session as it opens/.test(panel.querySelector(".cdbx-models-files").textContent),
      "the footer says the sub-agent settings apply to sessions opened afterwards");
   ok(cards[1].classList.contains("cdbx-models-locked") && /set in claude-desktop-extra\.jsonc/.test(cards[1].querySelector(".cdbx-id").textContent),
@@ -3016,11 +3156,18 @@ async function modelsPanel(modelsItem) {
     ok(Array.from(effortSel.options).map((o) => o.value).join(",") === "low,high,max" && effortSel.value === "max",
        "the default select lists the provider's levels, the highest preselected: " + effortSel.value);
     effortSel.value = "high";
-    ok(!!contextSel && Array.from(contextSel.options).map((o) => o.value).join(",") === "200k,1m,both" && contextSel.value === "1m",
-       "the context select offers 200k / 1M / both, the provider's (preset) value preselected: " + (contextSel && contextSel.value));
+    ok(!!contextSel && Array.from(contextSel.options).map((o) => o.value).join(",") === "1m,200k,128k,both" && contextSel.value === "1m",
+       "the context select offers 1M / 200k / 128k / both (no 64k), the provider's (preset) value preselected: " + (contextSel && contextSel.value));
     const ctxNote = contextSel.closest(".cdbx-models-field").querySelector(".cdbx-note");
-    ok(!!ctxNote && /reads only the id/.test(ctxNote.textContent) && /\[1m\]/.test(ctxNote.textContent) && /Preset default: 1m/.test(ctxNote.textContent),
-       "the context help explains the CLI reads the id, the [1m] spelling and the preset default");
+    ok(!!ctxNote && /context gauge/.test(ctxNote.textContent) && /real window or less/.test(ctxNote.textContent) && /Preset default: 1m/.test(ctxNote.textContent),
+       "the context help explains what the window drives, to pick the real window or less, and the preset default");
+    const shared = form.querySelector(".cdbx-models-shared-context");
+    ok(!!shared && shared.style.display === "none", "1M picked: the shared-size sentence is hidden");
+    contextSel.value = "128k"; contextSel.dispatchEvent(new Event("change"));
+    ok(!!shared && shared.style.display === "" &&
+       shared.textContent.indexOf("In a session, the smallest size among the custom models that are not listed as 1M is used for all of them.") === 0,
+       "a bare size picked: one sentence says the smallest size is shared: " + (shared && shared.textContent));
+    contextSel.value = "1m"; contextSel.dispatchEvent(new Event("change"));
     contextSel.value = "both";
     const boxes = form.querySelectorAll(".cdbx-models-field > .cdbx-row-aside > input[type=checkbox]");
     boxes[1].checked = false; // images off
@@ -3100,6 +3247,37 @@ async function modelsPanel(modelsItem) {
     const sentG = (window.__cmProviderPayloads || []).filter((p) => p.id === "gw2").pop();
     ok(!!sentG && sentG.userAgent === "" && sentG.sessionHeader === "" && sentG.stripBillingHeader === false,
        "untouched, they go empty and off: " + JSON.stringify(sentG));
+    ok(!!sentG && sentG.noKey === false, "by hand, the needs-no-key box is off: " + JSON.stringify(sentG && sentG.noKey));
+    // Keyless: the box, ticked by a preset that says so; the warning when the
+    // endpoint is not on this computer.
+    window.__cmConfig.presets.push({ id: "ollama", label: "Ollama (local)", baseUrl: "http://localhost:11434",
+      modelsUrl: "http://localhost:11434/v1/models", noKey: true, context: "128k", keyHint: "no key needed" });
+    panel.querySelector(".cdbx-models-add-provider").click();
+    await sleep(30);
+    const kf = panel.querySelector(".cdbx-models-form-provider-new");
+    const ksel = kf.querySelector("select");
+    const nk = fieldControl(kf, "This endpoint needs no API key");
+    ok(!!nk && nk.type === "checkbox" && nk.checked === false, "the provider form has a \"This endpoint needs no API key\" box, off by default");
+    ksel.value = "ollama";
+    ksel.dispatchEvent(new Event("change", { bubbles: true }));
+    const kurl = fieldControl(kf, "Base URL"), kkey = fieldControl(kf, "API key");
+    const kwarn = kf.querySelector(".cdbx-models-nokey-remote");
+    ok(nk.checked === true && kurl.value === "http://localhost:11434" && /none needed/.test(kkey.placeholder) && !!kwarn && kwarn.style.display === "none",
+       "the Ollama preset ticks it, the key field says none is needed, no warning on localhost: " + kkey.placeholder);
+    kurl.value = "http://192.168.1.20:11434"; kurl.dispatchEvent(new Event("input", { bubbles: true }));
+    ok(kwarn.style.display === "" && kwarn.textContent === "This endpoint is not on this computer: requests to it go out without a key.",
+       "keyless on a LAN address: the form warns: " + kwarn.textContent);
+    nk.checked = false; nk.dispatchEvent(new Event("change", { bubbles: true }));
+    ok(kwarn.style.display === "none", "and stops warning when the box is off");
+    nk.checked = true; nk.dispatchEvent(new Event("change", { bubbles: true }));
+    kurl.value = "http://127.0.0.1:11434"; kurl.dispatchEvent(new Event("input", { bubbles: true }));
+    ok(kwarn.style.display === "none", "127.0.0.1 is this computer: no warning");
+    kurl.value = "http://localhost:11434"; kurl.dispatchEvent(new Event("input", { bubbles: true }));
+    Array.from(kf.querySelectorAll("button")).find((b) => b.textContent === "Add provider").click();
+    await sleep(80);
+    const sentK = (window.__cmProviderPayloads || []).filter((p) => p.id === "ollama").pop();
+    ok(!!sentK && sentK.noKey === true && sentK.apiKey === "" && sentK.preset === "ollama", "Add provider sends noKey: true: " + JSON.stringify(sentK));
+    window.__cmConfig.presets.pop();
 
   // Edit the existing provider: detect is live there and ticks what the
   // provider accepted.
@@ -3306,6 +3484,36 @@ async function modelsPanel(modelsItem) {
     ok(window.__cmWrites.indexOf("test:deepseek") >= 0, "test calls the bridge");
     const line = panel.querySelectorAll(".cdbx-models-card")[0].querySelector(".cdbx-models-testline");
     ok(!!line && !line.hidden && /answered \(deepseek-flash, HTTP 200\)/.test(line.textContent), "the result stays on the card: " + (line && line.textContent));
+    // Issue #377: the context Ollama runs the tested model with, when the
+    // answer carries it. Exact strings: the wording is the feature.
+    const HEAD = "Provider deepseek answered (deepseek-flash, HTTP 200)";
+    const variants = [
+      [null, HEAD, false, "no ollama field: the line is exactly as before"],
+      [{ context: 131072, gpuPercent: 100, window: 128000 }, HEAD + ". Ollama runs it with a context of 131,072 tokens.", false,
+        "a context at or above the declared window: a plain line"],
+      [{ context: 49152, gpuPercent: 100, window: 128000 }, HEAD + ". Ollama runs it with a context of 49,152 tokens, less than the 128k declared here: " +
+        "a long session reaches Ollama's limit before the app compacts the conversation. Raise the context in Ollama or keep sessions short.", true,
+        "between 48,000 and the declared window: a warning naming both"],
+      [{ context: 200000, gpuPercent: null, window: 1000000 }, HEAD + ". Ollama runs it with a context of 200,000 tokens, less than the 1M declared here: " +
+        "a long session reaches Ollama's limit before the app compacts the conversation. Raise the context in Ollama or keep sessions short.", true,
+        "a 1M model: the window is named 1M"],
+      [{ context: 4096, gpuPercent: 75, window: 128000 }, HEAD + ", but Ollama runs it with a context of 4,096 tokens. A Code session's own request is about 47,000 tokens, " +
+        "so Ollama refuses or cuts the prompt at once or after a few turns. Raise the context in Ollama: start it with OLLAMA_CONTEXT_LENGTH=64000 or more, or use a model copy made with " +
+        "\"PARAMETER num_ctx\" (Ollama recipe, step 2). 25% of the model runs on the CPU, which slows every turn.", true,
+        "at or below 48,000: the Code-session warning, plus the CPU share"],
+      [{ context: 48000, gpuPercent: 99, window: 200000 }, HEAD + ", but Ollama runs it with a context of 48,000 tokens. A Code session's own request is about 47,000 tokens, " +
+        "so Ollama refuses or cuts the prompt at once or after a few turns. Raise the context in Ollama: start it with OLLAMA_CONTEXT_LENGTH=64000 or more, or use a model copy made with " +
+        "\"PARAMETER num_ctx\" (Ollama recipe, step 2). 1% of the model runs on the CPU, which slows every turn.", true,
+        "exactly 48,000 is still too small; 99% on the GPU says 1% on the CPU"],
+      [{ context: "lots" }, HEAD, false, "an ollama field without a numeric context is ignored"]
+    ];
+    for (const [o, want, warn, label] of variants) {
+      window.__cmTestReply = o ? { ok: true, status: 200, model: "deepseek-flash", ollama: o } : null;
+      test.click(); await sleep(40);
+      const l = panel.querySelectorAll(".cdbx-models-card")[0].querySelector(".cdbx-models-testline");
+      ok(!!l && l.textContent === want && l.classList.contains("cdbx-models-warn") === warn, label + ": " + (l && l.textContent));
+    }
+    window.__cmTestReply = null;
   }
   // The locked card has no key: test says so on the card instead of staying mute.
   const lockedTest = Array.from(panel.querySelectorAll(".cdbx-models-card")[1].querySelectorAll(".cdbx-row-aside button")).find((b) => b.textContent === "test");
@@ -3326,8 +3534,77 @@ async function modelsPanel(modelsItem) {
     ok(window.__cmWrites.indexOf("provider-delete:deepseek") >= 0, "the second click deletes");
   }
 
+  // A keyless provider's card: "not needed" instead of MISSING, the warning
+  // off this computer, test and fetch models enabled.
+  {
+    const saved = window.__cmConfig.providers;
+    window.__cmConfig = Object.assign({}, window.__cmConfig, { providers: saved.concat([
+      { id: "ollama", baseUrl: "http://192.168.1.20:11434", locked: false, keyOk: true, noKey: true, noKeyRemote: true, keySource: "none",
+        effort: ["low", "medium", "high", "xhigh", "max"], context: "128k", models: [{ id: "qwen3.5:4b", alias: "claude-qwen3.5:4b", listedAs: ["claude-qwen3.5:4b"],
+          name: "qwen3.5:4b", description: "", vision: true, thinking: true, webSearch: true, context: "128k", effortDefault: "xhigh", badge: "",
+          agent: false, agentName: "", agentDescription: "", agentPrompt: "" }] }]) });
+    modelsItem.click();
+    await sleep(120);
+    const pk = document.querySelector(".cdbx-panel");
+    const kc = Array.from(pk.querySelectorAll(".cdbx-models-card")).find((c) => /^ollama/.test(c.querySelector(".cdbx-id").textContent));
+    const ks = kc && kc.querySelector(".cdbx-state");
+    ok(!!ks && /^API key: not needed/.test(ks.textContent) && !ks.classList.contains("cdbx-models-warn") && !/MISSING/.test(kc.textContent),
+       "a keyless provider's card says the key is not needed, not MISSING: " + (ks && ks.textContent));
+    const kw = kc && kc.querySelector(".cdbx-models-nokey-remote");
+    ok(!!kw && kw.textContent === "This endpoint is not on this computer: requests to it go out without a key.", "and warns that requests go out without a key");
+    ok(/128k context/.test(kc.textContent), "the model line names its 128k context");
+    // A model added on that card with the 128k size: the page's own payload
+    // (recorded by the fake bridge) goes through the real bridge and main
+    // handlers in the Node half of this harness.
+    kc.querySelector(".cdbx-models-add").click();
+    await sleep(30);
+    const kmf = kc.querySelector(".cdbx-models-form-model-new");
+    const kmi = kmf.querySelectorAll("input.cdbx-input");
+    kmi[0].value = "qwen3.5:4b";
+    const kctx = kmf.querySelectorAll("select")[1];
+    ok(kctx.value === "128k", "on a 128k provider the model form preselects 128k: " + kctx.value);
+    Array.from(kmf.querySelectorAll("button")).find((b) => b.textContent === "Add model").click();
+    await sleep(60);
+    const kt = Array.from(kc.querySelectorAll("button")).find((b) => b.textContent === "test");
+    ok(!!kt && !kt.disabled && /no key needed/.test(kt.title), "test is usable, its title says no key is needed: " + (kt && kt.title));
+    window.__cmWrites = [];
+    kt.click();
+    await sleep(40);
+    ok(window.__cmWrites.indexOf("test:ollama") >= 0, "and calls the bridge (no key required)");
+    window.__cmConfig = Object.assign({}, window.__cmConfig, { providers: saved });
+  }
+  // On, the forwarder still starting: a neutral line, not a warning.
+  window.__cmConfig = Object.assign({}, window.__cmConfig, { routing: { ok: false, starting: true, reason: "the local forwarder is starting" } });
+  modelsItem.click();
+  await sleep(120);
+  {
+    const ps = document.querySelector(".cdbx-panel");
+    const note = ps && ps.querySelectorAll(".cdbx-models-status .cdbx-models-routing");
+    ok(ps.querySelector(".cdbx-models-status .cdbx-state").textContent === "On - 2 models from 2 providers; they are listed once the local forwarder has started",
+       "routing starting: the status line agrees: " + ps.querySelector(".cdbx-models-status .cdbx-state").textContent);
+    ok(!!note && note.length === 1 && !note[0].classList.contains("cdbx-models-warn") && /is starting/.test(note[0].textContent) &&
+       !/not listed/.test(note[0].textContent), "routing starting: a neutral note, not a warning: " + (note && note[0] && note[0].textContent));
+  }
+  // On, but routing unavailable (another gateway in the session env): the
+  // reason in plain words, as a warning, instead of the forwarder sentence.
+  window.__cmConfig = Object.assign({}, window.__cmConfig, { routing: { ok: false,
+    reason: "another gateway is configured: ANTHROPIC_BASE_URL points to https://llm.corp.example" } });
+  modelsItem.click();
+  await sleep(120);
+  {
+    const pr = document.querySelector(".cdbx-panel");
+    const note = pr && pr.querySelectorAll(".cdbx-models-status .cdbx-models-routing");
+    ok(!!note && note.length === 1 && note[0].classList.contains("cdbx-models-warn") &&
+       note[0].textContent === "These models are not listed right now: another gateway is configured: ANTHROPIC_BASE_URL points to https://llm.corp.example." &&
+       !/local forwarder inside this app/.test(pr.textContent),
+       "routing unavailable: the panel says why, as a warning: " + (note && note[0] && note[0].textContent));
+    ok(pr.querySelector(".cdbx-models-status .cdbx-state").textContent === "On, but not listed right now - 2 models from 2 providers configured; the note below says why",
+       "routing unavailable: the status line no longer says the models are in the picker: " + pr.querySelector(".cdbx-models-status .cdbx-state").textContent);
+    const limU = pr.querySelectorAll(".cdbx-models-limits li");
+    ok(limU.length === 4 && limU[1].textContent === window.__cmLimits[1], "routing unavailable: the limits note is still shown");
+  }
   // Off but configured: the switch is off, a warning says nothing on the page is in use, and the switch turns it on.
-  window.__cmConfig = Object.assign({}, window.__cmConfig, { enabled: false });
+  window.__cmConfig = Object.assign({}, window.__cmConfig, { enabled: false, routing: { ok: false, reason: "" } });
   window.__customModelsCalls = [];
   modelsItem.click();
   await sleep(120);
@@ -3338,6 +3615,9 @@ async function modelsPanel(modelsItem) {
     ok(!!sw && sw.getAttribute("aria-checked") === "false" && !sw.disabled, "off: the switch is off and usable");
     ok(!!off && /Nothing on this page is in use while the switch is off/.test(off.textContent), "off: the row warns that nothing on the page is in use");
     ok(/^Off - 2 models configured but not listed/.test(p2.querySelector(".cdbx-state").textContent), "off: the state line says so");
+    ok(!p2.querySelector(".cdbx-models-routing"), "off: no routing note");
+    const limO = p2.querySelectorAll(".cdbx-models-limits li");
+    ok(limO.length === 4 && Array.from(limO).every((li, i) => li.textContent === window.__cmLimits[i]), "switch off: the limits note is shown all the same");
     if (sw) { sw.click(); await sleep(60); }
     ok(window.__customModelsCalls.length === 1 && window.__customModelsCalls[0] === true, "off: the switch calls customModelsSet(true) once: " + JSON.stringify(window.__customModelsCalls));
   }
@@ -3633,6 +3913,14 @@ async function deployPanel(deployItem) {
   await sleep(60);
   ok(window.__deployCalls.indexOf("clear") >= 0, "the second click clears");
 
+  // --- a stored enum value the catalog does not list stays visible and replaceable
+  const staleRow = Array.from(panel.querySelectorAll(".cdbx-sections .cdbx-row"))
+    .find(function (r) { return keyOf(r) === "inferenceGatewayAuthScheme"; });
+  const staleSel = staleRow && staleRow.querySelector("select.cdbx-select");
+  ok(!!staleSel && staleSel.value === "auto" && /auto \(not accepted by this build\)/.test(staleSel.selectedOptions[0].textContent) &&
+     Array.from(staleSel.options).map(function (o) { return o.value; }).join(",") === ",bearer,x-api-key,auto",
+     "a stored value outside the option list is shown as its own option beside the valid ones: " + (staleSel && staleSel.value));
+
   // --- a secret is never sent to the page
   const secret = Array.from(panel.querySelectorAll(".cdbx-sections .cdbx-row"))
     .find(function (r) { return keyOf(r) === "inferenceGatewayApiKey"; });
@@ -3704,6 +3992,91 @@ async function deployPanel(deployItem) {
        return r.querySelector(".cdbx-pathlink").textContent;
      }).every(function (t) { return t.indexOf("/") === 0; }),
      "every link shows an absolute path");
+
+  // --- the Ollama line under "Gateway base URL" (issue #377)
+  const gwRow = () => Array.from(document.querySelectorAll(".cdbx-panel .cdbx-sections .cdbx-row"))
+    .find(function (r) { return keyOf(r) === "inferenceGatewayBaseUrl"; });
+  const ollamaLine = () => { const r = gwRow(); return r ? r.querySelector(".cdbx-deploy-ollama") : null; };
+  const lineText = (l) => l && l.firstChild ? l.firstChild.nodeValue : "";
+  const reopen = async () => { deployItem.click(); await sleep(140); };
+  ok((window.__deployOllamaCalls || []).length >= 1 && window.__deployOllamaCalls.every(function (n) { return n === 0; }),
+     "the panel asked main for the Ollama line, passing no argument (no address): " + JSON.stringify(window.__deployOllamaCalls));
+  ok(!!gwRow() && !ollamaLine(), "not Ollama (main answers null): nothing is rendered under the row");
+  const HEAD = "Ollama 0.40.22 answers at this address.";
+  const TOO_SMALL = " A context below 32,000 tokens is too small for this app: a Chat request is about 15,000 tokens with Desktop home \"no-vm\" and about 32,000 with the default home, " +
+    "a Code session about 30,000. Ollama refuses longer prompts (\"the prompt is longer than the context length\") or cuts them, and the answers stop " +
+    "making sense. Raise the context in Ollama: start it with OLLAMA_CONTEXT_LENGTH=64000, or use a model copy made with \"PARAMETER num_ctx\" and put " +
+    "its name in the Model list (Ollama recipe, step 2).";
+  const dv = [
+    [{ version: "0.40.22", models: [] }, HEAD + " No model is loaded right now: send a first message, then use \"check again\" to see the context it runs with.", false,
+      "Ollama, nothing loaded"],
+    [{ version: "0.40.22", models: [{ name: "llama3.1-48k:latest", context: 49152, gpuPercent: 100 }] },
+      HEAD + " Loaded now: llama3.1-48k with a context of 49,152 tokens.", false, "one model, enough context, :latest stripped"],
+    [{ version: "0.40.22", models: [{ name: "llama3.1-48k:latest", context: 49152, gpuPercent: 100 }, { name: "qwen2.5:7b", context: 32768, gpuPercent: 80 }] },
+      HEAD + " Loaded now: llama3.1-48k (49,152), qwen2.5:7b (32,768). 20% of qwen2.5:7b runs on the CPU, which slows every turn.", false,
+      "several models: listed with their contexts, the CPU share names its model"],
+    [{ version: "0.40.22", models: [{ name: "llama3.1:latest", context: 4096, gpuPercent: 60 }] },
+      HEAD + " Loaded now: llama3.1 with a context of 4,096 tokens." + TOO_SMALL + " 40% of the model runs on the CPU, which slows every turn.", true,
+      "a context below 32,000: the warning, plus the CPU share"],
+    [{ version: "0.40.22", models: [{ name: "a:latest", context: 65536, gpuPercent: null }, { name: "b:9b", context: 8192, gpuPercent: null }] },
+      HEAD + " Loaded now: a (65,536), b:9b (8,192)." + TOO_SMALL, true, "any one model below 32,000 makes it a warning"]
+  ];
+  for (const [o, want, warn, label] of dv) {
+    window.__deployOllama = o;
+    await reopen();
+    const l = ollamaLine();
+    ok(!!l && lineText(l) === want && l.classList.contains("cdbx-warn") === warn && l.classList.contains("cdbx-note"),
+       label + ": " + lineText(l));
+  }
+  // "check again" re-asks and repaints; the filter box redraws rows without asking.
+  const again = ollamaLine() && Array.from(ollamaLine().querySelectorAll("button.cdbx-clear")).find(function (b) { return b.textContent === "check again"; });
+  ok(!!again, "the line carries a check-again button");
+  const before = window.__deployOllamaCalls.length;
+  window.__deployOllama = { version: "0.40.22", models: [] };
+  again.click(); await sleep(60);
+  ok(window.__deployOllamaCalls.length === before + 1 && /No model is loaded/.test(lineText(ollamaLine())), "check again asks once more and repaints the line");
+  const filt = document.querySelector(".cdbx-panel .cdbx-search");
+  filt.value = "Gateway"; filt.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
+  ok(window.__deployOllamaCalls.length === before + 1 && !!ollamaLine(), "filtering redraws the row from the kept answer, without asking again");
+  filt.value = ""; filt.dispatchEvent(new Event("input", { bubbles: true })); await sleep(30);
+  window.__deployOllama = null;
+  const again2 = Array.from(ollamaLine().querySelectorAll("button.cdbx-clear")).find(function (b) { return b.textContent === "check again"; });
+  ok(!!again2 && !again2.disabled, "the repainted line has a fresh, enabled check-again button");
+  again2.click(); await sleep(60);
+  ok(!ollamaLine(), "Ollama gone on check again: the line disappears");
+  // A saved new address: the old answer is gone at once, not left under the
+  // new address while main is asked (the answer is held back here).
+  window.__deployOllama = { version: "0.40.22", models: [{ name: "llama3.1:latest", context: 4096, gpuPercent: 100 }] };
+  await reopen();
+  ok(!!ollamaLine(), "an Ollama line is painted before the save");
+  const realOllama = window.cdbExtra.deployOllama;
+  let release = null;
+  window.cdbExtra.deployOllama = function () {
+    window.__deployOllamaCalls.push(arguments.length);
+    return new Promise(function (res) { release = function () { res({ ok: true, ollama: { version: "0.40.22", models: [] } }); }; });
+  };
+  const gwInput = gwRow().querySelector("input.cdbx-input");
+  gwInput.value = "http://127.0.0.1:11435";
+  gwInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  await sleep(60);
+  ok(window.__deployCalls.indexOf('set:inferenceGatewayBaseUrl="http://127.0.0.1:11435"') >= 0 && !!release && !ollamaLine(),
+     "saving the base URL clears the old line before the new answer arrives");
+  if (release) release();
+  await sleep(40);
+  ok(!!ollamaLine() && /No model is loaded/.test(lineText(ollamaLine())), "and the new answer is painted when it arrives");
+  window.cdbExtra.deployOllama = realOllama;
+  window.__deployState.local.values.inferenceGatewayBaseUrl = "http://127.0.0.1:4000";
+  window.__deployOllama = null;
+  // Another provider: main is not asked at all.
+  const vals = window.__deployState.local.values;
+  const prov = vals.inferenceProvider;
+  vals.inferenceProvider = "vertex";
+  const n0 = window.__deployOllamaCalls.length;
+  window.__deployOllama = { version: "0.40.22", models: [] };
+  await reopen();
+  ok(window.__deployOllamaCalls.length === n0 && !document.querySelector(".cdbx-panel .cdbx-deploy-ollama"), "a provider other than gateway: no call, no line");
+  vals.inferenceProvider = prov;
+  window.__deployOllama = null;
 }
 
 async function themesPanel(themesItem) {
@@ -4030,7 +4403,7 @@ async function run() {
     window.__cmConfig = { ok: true, enabled: true, configured: true, lockedByJsonc: false, source: "default",
       surfaces: ["ccd", "code"], models: 1, webSearch: "", webSearchLocked: false,
       smallFastModel: "", smallFastModelLocked: false, searchConflict: "", subagentModel: "", subagentModelLocked: false,
-      announce: true, announceLocked: false, announceText: "", anthropicModels: [],
+      announce: true, announceLocked: false, announceText: "", preferRemoteControl: true, preferRemoteControlLocked: true, anthropicModels: [],
       presets: [
         { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/anthropic", keyHint: "sk-..." },
         { id: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/anthropic",
@@ -4048,6 +4421,9 @@ async function run() {
       const winCard = winPanel && winPanel.querySelector(".cdbx-models-card");
       ok(!!winCard && /session header x-opencode-session/.test(winCard.querySelector(".cdbx-state").textContent),
          "Windows: Models panel renders provider cards and session header state");
+      const rcWin = winPanel && winPanel.querySelector("button.cdbx-models-prefer-rc-box[role=switch]");
+      ok(!!rcWin && rcWin.getAttribute("aria-checked") === "true" && rcWin.disabled && /claude-desktop-extra\.jsonc/.test(rcWin.title),
+         "Windows: a locked, on Prefer Remote Control switch is disabled and says where it is set");
       const addBtn = winPanel && winPanel.querySelector(".cdbx-models-add-provider");
       if (addBtn) {
         addBtn.click();
@@ -4559,6 +4935,7 @@ window.__deployState = {
       inferenceProvider: "gateway",
       inferenceGatewayBaseUrl: "http://127.0.0.1:4000",
       inferenceGatewayApiKey: "__cdb_unchanged__",
+      inferenceGatewayAuthScheme: "auto",
       inferenceModels: ["claude-opus-4-8", { name: "claude-sonnet-4-6", labelOverride: "Sonnet" }]
     },
     unknown: [],
@@ -4576,6 +4953,8 @@ window.__deployState = {
       label: "Gateway base URL" },
     { key: "inferenceGatewayApiKey", kind: "secret", group: "connection", scope: "3p", only: "gateway",
       label: "Gateway API key" },
+    { key: "inferenceGatewayAuthScheme", kind: "enum", group: "connection", scope: "3p", only: "gateway",
+      label: "Gateway auth scheme", options: ["bearer", "x-api-key"] },
     { key: "inferenceVertexProjectId", kind: "text", group: "connection", scope: "3p", only: "vertex",
       label: "GCP project ID" },
     { key: "chatTabEnabled", kind: "bool", group: "sandbox", scope: "3p", label: "Chat tab", dflt: false },
@@ -4675,6 +5054,8 @@ window.cdbExtra = {
   githubAlertsSet: function (on) { window.__ghAlertsCalls = (window.__ghAlertsCalls || []).concat([on]); window.__ghAlertsOn = on; return Promise.resolve({ ok: true, enabled: on }); },
   githubAlertIconsRead: function () { return Promise.resolve(window.__ghIconsState || { ok: true, enabled: !!window.__ghIconsOn, lockedByJsonc: null }); },
   githubAlertIconsSet: function (on) { window.__ghIconsCalls = (window.__ghIconsCalls || []).concat([on]); window.__ghIconsOn = on; return Promise.resolve({ ok: true, enabled: on }); },
+  sidebarSessionsRead: function () { return Promise.resolve(window.__sidebarSessionsState || { ok: true, enabled: !!window.__sidebarSessionsOn, lockedByJsonc: null }); },
+  sidebarSessionsSet: function (on) { window.__sidebarSessionsCalls = (window.__sidebarSessionsCalls || []).concat([on]); window.__sidebarSessionsOn = on; return Promise.resolve({ ok: true, enabled: on }); },
   themesList: stub({ ok: true, entries: window.__themes, active: "mario",
     configPath: "/home/u/.config/Claude/claude-desktop-extra.jsonc",
     savePath: "/home/u/.config/Claude/claude-desktop-extra.json" }),
@@ -4728,11 +5109,12 @@ window.cdbExtra = {
   customModelsWebSearchSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["websearch-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsSmallFastSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["smallfast-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsProviderDelete: function (id) { window.__cmWrites = (window.__cmWrites || []).concat(["provider-delete:" + id]); return Promise.resolve(window.__cmConfig); },
-  customModelsModelSet: function (pid, m) { window.__cmWrites = (window.__cmWrites || []).concat(["model-set:" + pid + ":" + m.id + ":" + m.name + ":" + m.thinking + ":" + m.vision + ":" + m.effortDefault + ":" + m.webSearch + (m.context ? ":" + m.context : "")]); if ("agent" in m) window.__cmWrites.push("model-agent:" + pid + ":" + m.id + ":" + m.agent + ":" + m.agentName + ":" + m.agentDescription + ":" + m.agentPrompt); return Promise.resolve(window.__cmConfig); },
+  customModelsModelSet: function (pid, m) { window.__cmModelPayloads = (window.__cmModelPayloads || []).concat([[pid, JSON.parse(JSON.stringify(m))]]); window.__cmWrites = (window.__cmWrites || []).concat(["model-set:" + pid + ":" + m.id + ":" + m.name + ":" + m.thinking + ":" + m.vision + ":" + m.effortDefault + ":" + m.webSearch + (m.context ? ":" + m.context : "")]); if ("agent" in m) window.__cmWrites.push("model-agent:" + pid + ":" + m.id + ":" + m.agent + ":" + m.agentName + ":" + m.agentDescription + ":" + m.agentPrompt); return Promise.resolve(window.__cmConfig); },
   customModelsSubagentSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["subagent-set:" + v]); return Promise.resolve(window.__cmConfig); },
+  customModelsPreferRemoteControlSet: function (v) { window.__cmRcPayloads = (window.__cmRcPayloads || []).concat([v]); window.__cmWrites = (window.__cmWrites || []).concat(["prefer-rc-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsAnnounceSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["announce-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsModelDelete: function (pid, mid) { window.__cmWrites = (window.__cmWrites || []).concat(["model-delete:" + pid + ":" + mid]); return Promise.resolve(window.__cmConfig); },
-  customModelsTest: function (id) { window.__cmWrites = (window.__cmWrites || []).concat(["test:" + id]); return Promise.resolve({ ok: true, status: 200, model: "deepseek-flash" }); },
+  customModelsTest: function (id) { window.__cmWrites = (window.__cmWrites || []).concat(["test:" + id]); return Promise.resolve(window.__cmTestReply || { ok: true, status: 200, model: "deepseek-flash" }); },
   customModelsEffortProbe: function (pid, mid) { window.__cmWrites = (window.__cmWrites || []).concat(["probe:" + pid + ":" + mid]); return Promise.resolve({ ok: true, accepted: ["low", "max"], rejected: { medium: "x", high: "x", xhigh: "x" } }); },
   // Load large sessions in full. Without these two the row is silently skipped
   // (renderToggleRow answers nothing when its bridge half is missing), so a
@@ -4741,6 +5123,11 @@ window.cdbExtra = {
   sessionStartAlwaysAllowSet: function (enabled) { window.__ssCalls = (window.__ssCalls || []).concat([enabled]); window.__ssOn = enabled; return Promise.resolve({ ok: true, enabled: enabled }); },
   sessionStartAlwaysAllowForget: function () { window.__ssGrants = 0; window.__ssForgets = (window.__ssForgets || 0) + 1; return Promise.resolve({ ok: true, enabled: window.__ssOn === true, grants: 0 }); },
   autoFixAuthorRead: function () { return Promise.resolve({ ok: true, entries: [], lockedByJsonc: false }); },
+  codeInstructionsRead: function () { return Promise.resolve({ ok: true, text: "", max: 50000, warning: null, lockedByJsonc: false }); },
+  codeInstructionsSet: function (text) {
+    (window.__instrCalls || (window.__instrCalls = [])).push(text);
+    return Promise.resolve(text === "bad" ? { ok: false, error: "nope" } : { ok: true, text: text.trim() ? text : "", max: 50000, warning: null });
+  },
   autoFixAuthorSet: function (entries) {
     (window.__authorCalls || (window.__authorCalls = [])).push(entries);
     return Promise.resolve(entries.indexOf("invalid") !== -1 ? { ok: false, error: "Invalid host/login" } : { ok: true, entries: entries });
@@ -4877,6 +5264,12 @@ window.cdbExtra = {
     return Promise.resolve({ ok: true, opened: "/tmp/" + name, mode: how === "folder" ? "folder" : "file" });
   },
   deploySaveRaw: stub({ ok: true, path: "/tmp/cfg.json" }),
+  // The Ollama line (issue #377): records how many arguments the page passed
+  // (it must pass none) and answers window.__deployOllama.
+  deployOllama: function () {
+    window.__deployOllamaCalls = (window.__deployOllamaCalls || []).concat([arguments.length]);
+    return Promise.resolve({ ok: true, ollama: window.__deployOllama || null });
+  },
   cuBackgroundRead: function () { return Promise.resolve(window.__cubgState); },
   cuBackgroundSet: function (cfg) {
     window.__cubgCalls.set.push(JSON.stringify(cfg));
@@ -4947,7 +5340,8 @@ ${DRIVER}
   await sleep(250);
   try { await run(); } catch (e) { results.push("FAIL driver threw: " + (e && e.stack || e)); }
   var pre = document.getElementById("cdb-results");
-  pre.textContent = "CDB-BEGIN\\n" + results.join("\\n") + "\\nCDB-END";
+  pre.textContent = "CDB-BEGIN\\n" + results.join("\\n") + "\\nCDB-END\\nCDB-PAYLOADS " +
+    JSON.stringify({ providers: window.__cmProviderPayloads || [], models: window.__cmModelPayloads || [], preferRc: window.__cmRcPayloads || [] });
   document.title = "done";
 })();
 </script>
@@ -4977,6 +5371,7 @@ const scenarios = [
 
 let pass = 0;
 let fail = 0;
+let realPayloads = null;
 for (const [name, fixture] of scenarios) {
   const file = join(dir, name + ".html");
   writeFileSync(file, html(fixture, name), "utf8");
@@ -5002,6 +5397,10 @@ for (const [name, fixture] of scenarios) {
     continue;
   }
   const lines = m[1].split("\n").filter(Boolean).map(unescapeHtml);
+  if (name === "real") {
+    const pm = dump.match(/CDB-PAYLOADS ([^\n<]*)/);
+    try { realPayloads = JSON.parse(unescapeHtml(pm[1])); } catch (e) { realPayloads = null; }
+  }
   let n = 0;
   for (const line of lines) {
     if (line.startsWith("PASS")) { pass++; n++; continue; }
@@ -5009,6 +5408,103 @@ for (const [name, fixture] of scenarios) {
     console.error(`[${name}] ${line}`);
   }
   console.log(`[${name}] ${n}/${lines.length} assertions passed`);
+}
+
+// --- the page's own payloads through the REAL bridge into the REAL handlers ----
+// The scenarios above fake window.cdbExtra, and the main harness calls the IPC
+// handlers directly: a field the bridge drops (noKey once did) passes both.
+// Here the objects the page built in the "real" scenario go through
+// js/extra_settings_bridge.js to the handlers of js/custom_models_main.js, and
+// what main stored and answers is checked.
+{
+  const out = [];
+  const check = (c, n) => out.push((c ? "PASS " : "FAIL ") + n);
+  if (!realPayloads) check(false, "the real scenario reported the page's payloads");
+  else {
+    const profile = mkdtempSync(join(tmpdir(), "cdb-cm-pipe-"));
+    const handlers = {};
+    const nodeRequire = createRequire(import.meta.url);
+    const electron = { app: { getPath: () => profile, on: () => {} }, ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } } };
+    const sandbox = { require: (m) => (m === "electron" ? electron : nodeRequire(m)),
+      process: { platform: "linux", env: {}, pid: process.pid, getuid: () => process.getuid() },
+      console: { log() {}, warn() {}, error() {} }, setTimeout, clearTimeout, Buffer, URL, AbortController,
+      fetch: (url, init) => sandbox.__fetch(String(url), init) };
+    sandbox.__fetch = () => Promise.reject(new Error("no network in this test"));
+    sandbox.globalThis = sandbox;
+    sandbox.__cdbDiag = () => {};
+    const mctx = vm.createContext(sandbox);
+    vm.runInContext(readFileSync(join(ROOT, "js/sender_guard.js"), "utf8"), mctx);
+    vm.runInContext(readFileSync(join(ROOT, "js/ollama_probe.js"), "utf8"), mctx);
+    vm.runInContext(readFileSync(join(ROOT, "js/custom_models_main.js"), "utf8"), mctx);
+    const ev = { sender: { getURL: () => "https://claude.ai/code", isDestroyed: () => false } };
+    let bridge = null;
+    const bsb = { console, require: (m) => {
+      if (m !== "electron") throw new Error("unexpected require " + m);
+      return { contextBridge: { exposeInMainWorld: (n, a) => { bridge = a; } },
+        ipcRenderer: { invoke: (ch, ...args) => (handlers[ch] ? Promise.resolve(handlers[ch](ev, ...args)) : Promise.resolve({ ok: false, error: "no handler " + ch })) } };
+    } };
+    vm.runInNewContext(readFileSync(join(ROOT, "js/extra_settings_bridge.js"), "utf8"), vm.createContext(bsb));
+    const stored = () => { try { return JSON.parse(readFileSync(join(profile, "claude-desktop-extra.json"), "utf8")).customModels || { providers: [] }; } catch (e) { return { providers: [] }; } };
+    const ollama = realPayloads.providers.filter((p) => p.id === "ollama").pop();
+    check(!!ollama && ollama.noKey === true, "the page built an Ollama provider payload with noKey: true");
+    if (ollama) {
+      const r = await bridge.customModelsProviderSet(ollama);
+      const sp = stored().providers.find((p) => p.id === "ollama");
+      check(!!sp && sp.noKey === true, "provider-set through the bridge stores noKey: true: " + JSON.stringify(sp || r));
+      const dp = r && r.providers && r.providers.find((p) => p.id === "ollama");
+      check(!!dp && dp.noKey === true && dp.keyOk === true && dp.keyNotNeeded === true && dp.noKeyRemote === false,
+        "and the answer the page reads says keyless, key fine, not needed: " + JSON.stringify(dp && { noKey: dp.noKey, keyOk: dp.keyOk, keyNotNeeded: dp.keyNotNeeded }));
+      const mm = realPayloads.models.filter((x) => x[0] === "ollama").pop();
+      check(!!mm && mm[1].context === "128k", "the page built a 128k model payload for it");
+      if (mm) {
+        const rm = await bridge.customModelsModelSet(mm[0], mm[1]);
+        const pm = rm && rm.providers && rm.providers.find((p) => p.id === "ollama");
+        check(!!pm && pm.models.length === 1 && pm.models[0].alias === "claude-qwen3.5:4b" && pm.models[0].context === "128k",
+          "model-set through the bridge stores the model at 128k: " + JSON.stringify(pm && pm.models[0] && { alias: pm.models[0].alias, context: pm.models[0].context }));
+        check(typeof rm.sharedContext === "number" && rm.routing && typeof rm.routing.ok === "boolean",
+          "the answer carries sharedContext and routing for the page: " + JSON.stringify({ sharedContext: rm.sharedContext, routing: rm.routing }));
+        // Issue #377: the test's Ollama context comes back through the bridge.
+        const asked = [];
+        sandbox.__fetch = (url) => {
+          asked.push(url);
+          return Promise.resolve(new Response(JSON.stringify(/\/api\/ps$/.test(url)
+            ? { models: [{ name: "qwen3.5:4b", model: "qwen3.5:4b", size: 100, size_vram: 100, context_length: 4096 }] } : { id: "msg" }), { status: 200 }));
+        };
+        const tr = await bridge.customModelsTest("ollama");
+        check(tr && tr.ok === true && tr.ollama && tr.ollama.context === 4096 && tr.ollama.gpuPercent === 100 && tr.ollama.window === 128000 &&
+          asked.join(" ") === "http://localhost:11434/v1/messages http://localhost:11434/api/ps",
+          "provider-test through the bridge returns Ollama's context for the page: " + JSON.stringify(tr) + " " + asked.join(" "));
+        sandbox.__fetch = () => Promise.reject(new Error("no network in this test"));
+      }
+    }
+    // A model the page sent with an explicit context that differs from the provider's.
+    const ds = realPayloads.providers.filter((p) => p.id === "ds2").pop();
+    const dm = realPayloads.models.filter((x) => x[0] === "deepseek" && x[1].context === "both").pop();
+    if (ds && dm) {
+      await bridge.customModelsProviderSet(Object.assign({}, ds, { id: "deepseek" }));
+      await bridge.customModelsModelSet(dm[0], dm[1]);
+      const sm = stored().providers.find((p) => p.id === "deepseek").models.find((m) => m.id === dm[1].id);
+      check(!!sm && sm.context === "both" && sm.agent && sm.agent.name === dm[1].agentName.toLowerCase(),
+        "a model's context and sub-agent fields reach main through the bridge: " + JSON.stringify(sm));
+    } else check(false, "the page built a deepseek provider and a \"both\" model payload");
+    // Issue #379: the "Prefer Remote Control in new sessions" switch, with the
+    // value the page itself sent, through the bridge into cdb-cm:prefer-rc-set.
+    const rc = (realPayloads.preferRc || []).filter((v) => v === true).pop();
+    check(rc === true, "the page sent true for Prefer Remote Control in new sessions: " + JSON.stringify(realPayloads.preferRc));
+    if (rc === true) {
+      const r = await bridge.customModelsPreferRemoteControlSet(rc);
+      check(stored().preferRemoteControl === true && r && r.preferRemoteControl === true && r.preferRemoteControlLocked === false,
+        "prefer-rc-set through the bridge stores preferRemoteControl: true and answers it: " + JSON.stringify(r && { preferRemoteControl: r.preferRemoteControl, locked: r.preferRemoteControlLocked, error: r.error }));
+      const off = await bridge.customModelsPreferRemoteControlSet(false);
+      check(!("preferRemoteControl" in stored()) && off && off.preferRemoteControl === false, "and false drops the key again");
+    }
+    rmSync(profile, { recursive: true, force: true });
+  }
+  let n = 0;
+  for (const line of out) {
+    if (line.startsWith("PASS")) { pass++; n++; } else { fail++; console.error("[bridge-pipeline] " + line); }
+  }
+  console.log(`[bridge-pipeline] ${n}/${out.length} assertions passed`);
 }
 
 // --- source assertion: no nav metrics in our stylesheet --------------------

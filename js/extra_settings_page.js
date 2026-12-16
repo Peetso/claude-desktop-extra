@@ -1422,7 +1422,11 @@
         var what = n + " model" + (n === 1 ? "" : "s") + " from " + (res.providers || []).length +
           " provider" + ((res.providers || []).length === 1 ? "" : "s") +
           (noKey.length ? " (no API key for " + noKey.join(", ") + ")" : "");
-        return on ? "on - " + what : "off - " + what + " configured";
+        if (!on) return "off - " + what + " configured";
+        var rs = res.routing;
+        return !rs || rs.ok ? "on - " + what
+          : rs.starting ? "on - " + what + " (listed once the local forwarder has started)"
+          : "on, but not listed right now - " + what + " (" + (rs.reason || "the local forwarder is not running") + ")";
       },
       writeArg: function (next) { return next; },
       toast: function (next) {
@@ -2672,6 +2676,45 @@
     });
   }
 
+  function makeCollapsible(rowNode, aside, bodyId, openLabel, closeLabel) {
+    if (!rowNode || !aside) return null;
+    rowNode.classList.add("cdbx-row-wide");
+    var btn = el("button", "cdbx-btn cdbx-fold-btn");
+    btn.type = "button";
+    btn.setAttribute("aria-expanded", "false");
+    btn.setAttribute("aria-controls", bodyId);
+    var lbl = document.createElement("span");
+    lbl.textContent = openLabel;
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("class", "cdbx-fold-chev");
+    svg.setAttribute("viewBox", "0 0 12 12");
+    svg.setAttribute("aria-hidden", "true");
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", "M3 4.5l3 3 3-3");
+    path.setAttribute("fill", "none");
+    path.setAttribute("stroke", "currentColor");
+    path.setAttribute("stroke-width", "1.5");
+    path.setAttribute("stroke-linecap", "round");
+    path.setAttribute("stroke-linejoin", "round");
+    svg.appendChild(path);
+    btn.appendChild(lbl);
+    btn.appendChild(svg);
+    aside.insertBefore(btn, aside.firstChild);
+    var body = el("div", "cdbx-fold-body");
+    body.id = bodyId;
+    body.hidden = true;
+    rowNode.appendChild(body);
+    var open = false;
+    function setOpen(next) {
+      open = !!next;
+      body.hidden = !open;
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      lbl.textContent = open ? closeLabel : openLabel;
+    }
+    btn.addEventListener("click", function () { setOpen(!open); });
+    return { btn: btn, body: body, isOpen: function () { return open; }, setOpen: setOpen };
+  }
+
   // --- Code: explicit additional authors, scoped to a GitHub server ---------
   function renderAutoFixAuthorRow(panel) {
     var api = window.cdbExtra;
@@ -2707,8 +2750,13 @@
     var state = el("div", "cdbx-state", "Loading...");
     state.setAttribute("role", "status");
     state.setAttribute("aria-live", "polite");
-    main.appendChild(label); main.appendChild(editor); main.appendChild(save); main.appendChild(state);
-    row.appendChild(main); host.appendChild(row); panel.appendChild(head); panel.appendChild(host);
+    main.appendChild(state);
+    row.appendChild(main);
+    var aside = el("div", "cdbx-row-aside");
+    row.appendChild(aside);
+    var fold = makeCollapsible(row, aside, "cdbx-autofix-authors-body", "Edit", "Hide");
+    fold.body.appendChild(label); fold.body.appendChild(editor); fold.body.appendChild(save);
+    host.appendChild(row); panel.appendChild(head); panel.appendChild(host);
     var busy = false, locked = true;
     function show(res) {
       if (failed(res) || !Array.isArray(res.entries)) {
@@ -2736,6 +2784,83 @@
       }, function (e) {
         busy = false; area.disabled = locked; save.disabled = locked;
         state.textContent = "Could not save trusted authors: " + String(e);
+      });
+    });
+    return { head: head, host: host, spec: spec };
+  }
+
+  // --- Code: text added to every new Code session's system prompt -----------
+  // An editor whose empty state is upstream's behavior, like the trusted
+  // authors above: nothing to switch on, clearing the text turns it off.
+  function renderCodeInstructionsRow(panel) {
+    var api = window.cdbExtra;
+    if (!api || typeof api.codeInstructionsRead !== "function" || typeof api.codeInstructionsSet !== "function") return;
+    var spec = {
+      title: "Code session instructions",
+      note: "Text added to the system prompt of every new Code session, after Anthropic's own and before " +
+        "your organization's instructions. Empty by default, which leaves sessions as Anthropic ships them. " +
+        "Applies live to the next new session; side chats do not get it.",
+      keywords: "system prompt append custom instructions claude code session persona rules"
+    };
+    var head = el("div", "cdbx-sec-h");
+    var host = el("div", "cdbx-list");
+    var row = el("div", "cdbx-row");
+    var main = el("div", "cdbx-row-main");
+    main.appendChild(el("div", "cdbx-id", spec.title));
+    main.appendChild(el("div", "cdbx-note", spec.note));
+    var label = el("label", "cdbx-note", "Instructions for Claude in Code sessions");
+    label.htmlFor = "cdbx-code-instructions";
+    var area = el("textarea", "cdbx-area cdbx-area-tall");
+    var editor = el("div", "cdbx-areawrap");
+    editor.appendChild(area);
+    area.id = label.htmlFor;
+    area.rows = 6;
+    area.maxLength = 500000;
+    area.spellcheck = false;
+    area.placeholder = "Answer in Portuguese. Run the tests before you say a change works.";
+    area.disabled = true;
+    var save = el("button", "cdbx-btn", "Save instructions");
+    save.type = "button";
+    save.disabled = true;
+    var state = el("div", "cdbx-state", "Loading...");
+    state.setAttribute("role", "status");
+    state.setAttribute("aria-live", "polite");
+    main.appendChild(state);
+    row.appendChild(main);
+    var aside = el("div", "cdbx-row-aside");
+    row.appendChild(aside);
+    var fold = makeCollapsible(row, aside, "cdbx-code-instructions-body", "Edit", "Hide");
+    fold.body.appendChild(label); fold.body.appendChild(editor); fold.body.appendChild(save);
+    host.appendChild(row); panel.appendChild(head); panel.appendChild(host);
+    var busy = false, locked = true;
+    function show(res) {
+      if (failed(res) || typeof res.text !== "string") {
+        state.textContent = "Unavailable: " + reason(res); return;
+      }
+      locked = !!res.lockedByJsonc;
+      if (typeof res.max === "number" && res.max > 0) area.maxLength = res.max;
+      area.value = res.text;
+      area.disabled = locked; save.disabled = locked;
+      var used = res.text.trim() ? res.text.length + " characters added to new Code sessions" : "off - sessions are Anthropic's";
+      if (typeof res.max === "number") used += " (limit " + res.max + ")";
+      state.textContent = (res.warning || used) +
+        (locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : "");
+    }
+    api.codeInstructionsRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
+    save.addEventListener("click", function () {
+      if (busy || locked) return;
+      busy = true; save.disabled = true; area.disabled = true; state.textContent = "Saving...";
+      api.codeInstructionsSet(area.value).then(function (res) {
+        busy = false;
+        if (failed(res)) {
+          area.disabled = locked; save.disabled = locked;
+          state.textContent = "Could not save the instructions: " + reason(res); return;
+        }
+        show(res);
+        toast(res.text ? "Code session instructions saved" : "Code session instructions cleared");
+      }, function (e) {
+        busy = false; area.disabled = locked; save.disabled = locked;
+        state.textContent = "Could not save the instructions: " + String(e);
       });
     });
     return { head: head, host: host, spec: spec };
@@ -3469,7 +3594,10 @@
       });
       state.parentNode.insertBefore(checks, state.nextSibling);
     }
-    main.appendChild(form);
+    var rowNode = row.host.querySelector(".cdbx-row");
+    var aside = rowNode && rowNode.querySelector(".cdbx-row-aside");
+    var fold = makeCollapsible(rowNode, aside, "cdbx-jira-config", "Configure", "Hide");
+    (fold ? fold.body : main).appendChild(form);
     var busy = false, last = null;
     function controls() {
       var keyring = !!(last && last.keyringOk), saved = !!(last && last.tokenSet), on = !!(last && last.enabled);
@@ -3536,7 +3664,12 @@
       });
     });
     var toggle = row.host.querySelector(".cdbx-switch");
-    if (toggle) toggle.addEventListener("click", function () { setTimeout(function () { api.jiraPrefRead().then(show, function () {}); }, 300); });
+    if (toggle) toggle.addEventListener("click", function () {
+      if (fold && toggle.getAttribute("aria-checked") !== "true" && (!last || !last.site || !last.tokenSet)) {
+        fold.setOpen(true);
+      }
+      setTimeout(function () { api.jiraPrefRead().then(show, function () {}); }, 300);
+    });
     controls();
     api.jiraPrefRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
     return row;
@@ -4014,6 +4147,24 @@
     });
   }
 
+  function renderSidebarSessionsRow(panel) {
+    return renderToggleRow(panel, {
+      title: "Sessions in the sidebar",
+      note: "Add a Sessions row under Search in the Chat and Code tab sidebars (manageable in Edit sidebar and More). " +
+        "Opens the full list with Active and Archived tabs. Applies live.",
+      keywords: "sessions archived archive list view all history sidebar nav chat recents",
+      ariaLabel: "Sessions in the sidebar",
+      read: "sidebarSessionsRead", write: "sidebarSessionsSet",
+      hideIf: function (res) { return failed(res) && /Linux only/.test(reason(res)); },
+      isOn: function (r) { return r.enabled === true; },
+      writeArg: function (on) { return on; },
+      describe: function (on) { return on ? "on - Sessions row in the sidebar" : "off - upstream sidebar"; },
+      lockFile: "claude-desktop-extra.jsonc",
+      errorPrefix: "Could not change the Sessions row: ",
+      toast: function (on) { return on ? "Sessions row added to the sidebar" : "Sessions row removed"; }
+    });
+  }
+
   function renderGithubAlertsRow(panel) {
     return renderToggleRow(panel, {
       section: "Chat appearance",
@@ -4248,10 +4399,12 @@
   // a row does.
   var FEATURE_GROUPS = [
     { title: "Code", sub: "Code tab: panels, files, diffs and sessions", items: [
+      renderSidebarSessionsRow,
       renderPanelTabsRow,
       renderFilesQuickOpenRow,
       renderDiffViewsRow,
       renderTranscriptLimitsRow,
+      renderCodeInstructionsRow,
       renderSessionStartAlwaysAllowRow,
       renderJiraTrackerRow,
       { title: "Pull requests", sub: "Auto-fix and auto-archive for your GitHub PRs", items: [
@@ -4430,6 +4583,109 @@
     });
   }
 
+  // Context sizes offered on the model form (js/custom_models_main.js
+  // CONTEXT_MODES).
+  var CONTEXT_LABELS = [
+    ["1m", "1M - listed as claude-<id>[1m], under its plain name"],
+    ["200k", "200k - listed as claude-<id>"],
+    ["128k", "128k - listed as claude-<id>"],
+    ["both", "both - two entries, \"<name>\" (200k) and \"<name> 1M\", like Sonnet and Opus"]
+  ];
+  var SHARED_CONTEXT_NOTE = "In a session, the smallest size among the custom models that are not listed as 1M is used for all of them.";
+  var NO_KEY_REMOTE = "This endpoint is not on this computer: requests to it go out without a key.";
+
+  // ---- Ollama context lines (issue #377) ------------------------------------
+  // Ollama runs every model with a small default context unless the user
+  // raises it; the app's requests are far larger, and the context cannot be
+  // set per request. Measured 2026-12 on Ollama 0.40.21/0.40.22 - re-measure
+  // when the app's prompts grow, and change the number and its wording together:
+  //   a Code tab session on the Models-page route: about 47,000 tokens in its
+  //     first request, so a context at or below OLLAMA_CODE_MIN is too small;
+  //   3P mode: a Chat request about 15,000 tokens with Desktop home "no-vm"
+  //     and about 32,000 with the default home, a Code session about 30,000,
+  //     so a context below OLLAMA_3P_MIN is too small.
+  var OLLAMA_CODE_MIN = 48000;
+  var OLLAMA_CODE_REQUEST = "47,000";
+  var OLLAMA_3P_MIN = 32000;
+  var OLLAMA_3P_TOO_SMALL = " A context below 32,000 tokens is too small for this app: a Chat request is about 15,000 tokens with Desktop home \"no-vm\" and " +
+    "about 32,000 with the default home, a Code session about 30,000. Ollama refuses longer prompts " +
+    "(\"the prompt is longer than the context length\") or cuts them, and the answers stop making sense. " +
+    "Raise the context in Ollama: start it with OLLAMA_CONTEXT_LENGTH=64000, or use a model copy made with " +
+    "\"PARAMETER num_ctx\" and put its name in the Model list (Ollama recipe, step 2).";
+  // 49152 -> "49,152", whatever the locale.
+  function fmtTokens(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+  function windowLabel(n) {
+    return n >= 1000000 ? "1M" : Math.round(n / 1000) + "k";
+  }
+  function ollamaShown(name) { return String(name || "").replace(/:latest$/, ""); }
+  function validOllamaContext(n) { return typeof n === "number" && isFinite(n) && n > 0; }
+  // " 20% of the model runs on the CPU, ..." for a known share below 100 %.
+  function ollamaCpuSentence(gpuPercent, subject) {
+    if (typeof gpuPercent !== "number" || !isFinite(gpuPercent) || gpuPercent >= 100) return "";
+    var cpu = Math.max(1, Math.round(100 - gpuPercent));
+    return " " + cpu + "% of " + subject + " runs on the CPU, which slows every turn.";
+  }
+  // The Models page test line: {text, bad}. o is the test result's ollama
+  // field ({context, gpuPercent, window}); without one the line is as before.
+  function modelsTestText(id, r) {
+    var head = "Provider " + id + " answered (" + r.model + ", HTTP " + r.status + ")";
+    var o = r && r.ollama;
+    if (!o || typeof o !== "object" || !validOllamaContext(o.context)) return { text: head, bad: false };
+    var ctx = fmtTokens(o.context);
+    var cpu = ollamaCpuSentence(o.gpuPercent, "the model");
+    var win = validOllamaContext(o.window) ? o.window : 1000000;
+    if (o.context <= OLLAMA_CODE_MIN) {
+      return { bad: true, text: head + ", but Ollama runs it with a context of " + ctx + " tokens. " +
+        "A Code session's own request is about " + OLLAMA_CODE_REQUEST + " tokens, so Ollama refuses or cuts the prompt at once or after a few turns. " +
+        "Raise the context in Ollama: start it with OLLAMA_CONTEXT_LENGTH=64000 or more, or use a model copy made with " +
+        "\"PARAMETER num_ctx\" (Ollama recipe, step 2)." + cpu };
+    }
+    if (o.context < win) {
+      return { bad: true, text: head + ". Ollama runs it with a context of " + ctx + " tokens, less than the " +
+        windowLabel(win) + " declared here: a long session reaches Ollama's limit before the app compacts the " +
+        "conversation. Raise the context in Ollama or keep sessions short." + cpu };
+    }
+    return { bad: false, text: head + ". Ollama runs it with a context of " + ctx + " tokens." + cpu };
+  }
+  // The Deployment page line under "Gateway base URL": {text, bad}, or null
+  // (not Ollama, or no answer: nothing is shown).
+  function deployOllamaText(o) {
+    if (!o || typeof o !== "object" || typeof o.version !== "string" || !o.version || !Array.isArray(o.models)) return null;
+    var models = o.models.filter(function (m) { return m && typeof m.name === "string" && validOllamaContext(m.context); });
+    var text = "Ollama " + o.version + " answers at this address.";
+    if (!models.length) {
+      return { bad: false, text: text + " No model is loaded right now: send a first message, then use \"check again\" to see the context it runs with." };
+    }
+    if (models.length === 1) {
+      text += " Loaded now: " + ollamaShown(models[0].name) + " with a context of " + fmtTokens(models[0].context) + " tokens.";
+    } else {
+      text += " Loaded now: " + models.map(function (m) {
+        return ollamaShown(m.name) + " (" + fmtTokens(m.context) + ")";
+      }).join(", ") + ".";
+    }
+    var bad = models.some(function (m) { return m.context < OLLAMA_3P_MIN; });
+    if (bad) text += OLLAMA_3P_TOO_SMALL;
+    models.forEach(function (m) {
+      text += ollamaCpuSentence(m.gpuPercent, models.length === 1 ? "the model" : ollamaShown(m.name));
+    });
+    return { bad: bad, text: text };
+  }
+  var MODEL_LIMITS = [
+    "Custom models run in local Code sessions on this computer only - not in Chat, SSH, WSL or Cowork sessions. To run Chat and Cowork on your own models, use third-party inference (Extra -> Deployment); it replaces the claude.ai login for this profile.",
+    "A Code session has either custom models or Remote Control. Turning Remote Control on in a session on a Claude model restarts it without custom models; its background shell commands stop. A session on a custom model cannot turn it on.",
+    "Programs started inside a Code session (shell commands, hooks, MCP servers) can reach the local forwarder and use these providers.",
+    "Custom models that are not listed as 1M share one context size per session: the smallest one declared."
+  ];
+  // localhost (also "localhost."), 127.0.0.0/8 and [::1] - the same rule as
+  // loopbackUrl() in js/custom_models_main.js.
+  function loopbackUrl(u) {
+    var h;
+    try { h = new URL(String(u)).hostname.toLowerCase(); } catch (e) { return false; }
+    h = h.replace(/\.$/, "");
+    return h === "localhost" || h === "[::1]" || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h);
+  }
   function drawModels(panel, state) {
     var host = el("div", "cdbx-models");
     panel.appendChild(host);
@@ -4476,8 +4732,13 @@
       if (!st.configured) {
         stateLine.textContent = "No model configured yet - add a provider and a model below.";
       } else if (st.enabled) {
-        stateLine.textContent = "On - " + n + " model" + (n === 1 ? "" : "s") + " from " + usable +
-          " provider" + (usable === 1 ? "" : "s") + " in the Code picker" +
+        // Agrees with the routing state: models are only in the picker while
+        // the local forwarder routes them.
+        var what = n + " model" + (n === 1 ? "" : "s") + " from " + usable + " provider" + (usable === 1 ? "" : "s");
+        var rs = st.routing;
+        stateLine.textContent = (!rs || rs.ok ? "On - " + what + " in the Code picker"
+          : rs.starting ? "On - " + what + "; they are listed once the local forwarder has started"
+          : "On, but not listed right now - " + what + " configured; the note below says why") +
           (st.lockedByJsonc ? " (switch set in claude-desktop-extra.jsonc)" : "");
       } else {
         stateLine.textContent = "Off - " + n + " model" + (n === 1 ? "" : "s") + " configured but not listed" +
@@ -4488,6 +4749,19 @@
         stMain.appendChild(el("div", "cdbx-note cdbx-models-off",
           "Nothing on this page is in use while the switch is off: the picker does not list these models and " +
           "no session is routed. The settings below are kept for when it is on."));
+      }
+      // Routing: say that the Code tab's requests pass through the app (and
+      // what that costs), that it is starting, or why the models are not
+      // listed (another gateway, no socket...).
+      if (st.enabled && st.routing) {
+        stMain.appendChild(st.routing.ok
+          ? el("div", "cdbx-note cdbx-models-routing",
+            "While Custom models is on, the Code tab's requests pass through a local forwarder inside this app: " +
+            "requests for these models go to their providers, every other request goes on to Anthropic unchanged.")
+          : st.routing.starting
+            ? el("div", "cdbx-note cdbx-models-routing", "The local forwarder for these models is starting.")
+            : el("div", "cdbx-note cdbx-models-warn cdbx-models-routing",
+              "These models are not listed right now: " + (st.routing.reason || "the local forwarder is not running") + "."));
       }
       stRow.appendChild(stMain);
       var stAside = el("div", "cdbx-row-aside");
@@ -4513,6 +4787,17 @@
       stRow.appendChild(stAside);
       stList.appendChild(stRow);
       host.appendChild(stList);
+      // What custom models cannot do, always in view - switch on or off.
+      var limits = el("div", "cdbx-note cdbx-models-limits");
+      limits.setAttribute("role", "note");
+      var limitList = el("ul", "cdbx-cubg-restr");
+      MODEL_LIMITS.forEach(function (t) {
+        var li = el("li", null);
+        setLinkedText(li, t, [{ text: "Deployment", kind: "deploy" }]);
+        limitList.appendChild(li);
+      });
+      limits.appendChild(limitList);
+      host.appendChild(limits);
       if (st.configured && !st.lockedByJsonc) {
         // The picker is drawn from the page's bootstrap: a new model shows up
         // there after a reload of the Code tab (the routing itself is live).
@@ -4728,11 +5013,42 @@
       anRow.appendChild(anAside);
       host.appendChild(anRow);
 
+      // A Code session has custom models or Remote Control, never both. Off
+      // (default): upstream behavior. On: the app's own "Remote Control on by
+      // default" wins for new sessions on a Claude model.
+      var rcRow = el("div", "cdbx-row");
+      var rcMain = el("div", "cdbx-row-main");
+      rcMain.appendChild(el("div", "cdbx-id", "Prefer Remote Control in new sessions"));
+      rcMain.appendChild(el("div", "cdbx-note",
+        "A Code session has either custom models or Remote Control. With this on and the app's own " +
+        "\"Remote Control on by default\" setting, new sessions on a Claude model start without custom models, " +
+        "so that Remote Control can connect. Sessions you start on a custom model keep custom models."));
+      rcRow.appendChild(rcMain);
+      var rcAside = el("div", "cdbx-row-aside");
+      var rcBox = el("button", "cdbx-switch cdbx-models-prefer-rc-box");
+      rcBox.type = "button";
+      rcBox.setAttribute("role", "switch");
+      rcBox.setAttribute("aria-checked", st.preferRemoteControl === true ? "true" : "false");
+      rcBox.setAttribute("aria-label", "prefer Remote Control in new sessions");
+      rcBox.disabled = !!st.preferRemoteControlLocked;
+      if (st.preferRemoteControlLocked) rcBox.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      rcBox.addEventListener("click", function () {
+        if (rcBox.disabled) return;
+        rcBox.disabled = true;
+        var want = rcBox.getAttribute("aria-checked") !== "true";
+        call("customModelsPreferRemoteControlSet", want).then(function (okd) {
+          if (okd) toast(want ? "New sessions on a Claude model start without custom models, for Remote Control" : "New sessions start with custom models");
+          else rcBox.disabled = false;
+        });
+      });
+      rcAside.appendChild(rcBox);
+      rcRow.appendChild(rcAside);
+      host.appendChild(rcRow);
 
       var files = el("div", "cdbx-note cdbx-models-files",
         "Keys are stored in " + (st.paths && st.paths.secrets) + " (0600), never in the files below. " +
-        "Routing changes (a key, a model, a provider) reach open sessions at once through " + (st.paths && st.paths.routes) +
-        ". New models show in the picker after the Code tab reloads. Sub-agent types, the default sub-agent " +
+        "Routing changes (a key, a model, a provider) reach open sessions at once. " +
+        "New models show in the picker after the Code tab reloads. Sub-agent types, the default sub-agent " +
         "model, the small/fast model and the system-prompt line are handed to each session as it opens. A " +
         "session opened while custom models were off needs reopening.");
       host.appendChild(files);
@@ -4754,12 +5070,15 @@
         (p.native ? " - Anthropic's API on your API credit: the CLI's requests go as they are (prompt caching kept), " +
           "Claude models listed as claude-" + p.id + "-<model> next to the subscription's" : "") +
         (p.locked ? " - locked: this provider and its models are edited in that file, not here" : "")));
-      var keyLine = p.keyOk
+      var keyLine = p.keyNotNeeded === true || (p.noKey && p.keySource === "none") ? "API key: not needed"
+        : p.keyOk
         ? "API key: " + ({ value: "in the config file", env: "from the environment", file: "from a key file", stored: "stored" })[p.keySource]
         : "API key: MISSING - sessions on these models fail until one is set";
       main.appendChild(el("div", "cdbx-state" + (p.keyOk ? "" : " cdbx-models-warn"), keyLine +
         " - effort levels " + (p.effort || []).join("/") +
         (p.sessionHeader ? " - session header " + p.sessionHeader : "")));
+      // Keyless, but not on this machine: say what that means.
+      if (p.noKeyRemote) main.appendChild(el("div", "cdbx-note cdbx-models-warn cdbx-models-nokey-remote", NO_KEY_REMOTE));
       // Models skipped because even under this provider's prefix they would
       // be listed with one of Anthropic's own ids (a provider named "opus"):
       // they are not in the list below, so they are named here, with a way
@@ -4793,7 +5112,7 @@
       var aside = el("div", "cdbx-row-aside");
       var test = el("button", "cdbx-clear", "test");
       test.type = "button";
-      test.title = "Send a minimal request to the first model with the stored key";
+      test.title = "Send a minimal request to the first model" + (p.keyNotNeeded === true || (p.noKey && p.keySource === "none") ? " (no key needed)" : " with the stored key");
       function showTest(text, bad) {
         testLine.textContent = text;
         testLine.className = "cdbx-note cdbx-models-testline" + (bad ? " cdbx-models-warn" : "");
@@ -4810,7 +5129,7 @@
           test.disabled = false;
           test.textContent = "test";
           if (failed(r)) showTest("Provider " + p.id + ": " + reason(r), true);
-          else showTest("Provider " + p.id + " answered (" + r.model + ", HTTP " + r.status + ")");
+          else { var tt = modelsTestText(p.id, r); showTest(tt.text, tt.bad); }
         }, function (err) {
           test.disabled = false;
           test.textContent = "test";
@@ -4856,7 +5175,7 @@
         rm.appendChild(el("div", "cdbx-id", m.name + (m.name !== m.id && m.name.indexOf(m.id + " (") !== 0 ? "  (" + m.id + ")" : "")));
         var traits = [];
         traits.push("in the picker as " + (Array.isArray(m.listedAs) && m.listedAs.length ? m.listedAs.join(" and ") : m.alias));
-        traits.push(m.context === "1m" ? "1M context" : m.context === "both" ? "200k and a 1M twin" : "200k context");
+        traits.push(m.context === "1m" ? "1M context" : m.context === "both" ? "200k and a 1M twin" : (m.context || "200k") + " context");
         traits.push(m.thinking ? "default effort " + m.effortDefault : "no thinking");
         traits.push(m.vision ? "images" : "no images");
         traits.push(m.webSearch === false ? "no web search tool" : "web search tool");
@@ -5047,15 +5366,29 @@
       if (existing) id.disabled = true;
       var url = field(form, "Base URL", input("text", existing ? existing.baseUrl : "", "https://api.example.com/anthropic"),
         "The Anthropic-compatible endpoint; /v1/messages is appended.");
-      var key = field(form, "API key", input("password", "", existing && existing.keyOk ? "stored - type to replace" : "API key"),
+      var keyStored = !!(existing && existing.keyOk && existing.keySource !== "none");
+      var key = field(form, "API key", input("password", "", keyStored ? "stored - type to replace"
+          : existing && existing.noKey ? "none needed - type one only if the endpoint wants it" : "API key"),
         "Stored in a 0600 file in this profile, never shown again, sent only to that endpoint.");
+      var noKey = field(form, "This endpoint needs no API key", checkbox(!!(existing && existing.noKey)),
+        "On for a server that takes requests without a key (Ollama and other local servers): no key is sent and " +
+        "none is asked for. A key typed above is still stored and sent.");
+      var noKeyWarn = el("div", "cdbx-note cdbx-models-warn cdbx-models-nokey-remote", NO_KEY_REMOTE);
+      form.appendChild(noKeyWarn);
+      function syncNoKey() {
+        noKeyWarn.style.display = noKey.checked && url.value.trim() && !loopbackUrl(url.value.trim()) ? "" : "none";
+        if (!keyStored) key.placeholder = noKey.checked ? "none needed - type one only if the endpoint wants it" : (key.dataset.hint || "API key");
+      }
+      noKey.addEventListener("change", syncNoKey);
+      url.addEventListener("input", syncNoKey);
+      syncNoKey();
       var modelsUrl = field(form, "Models list URL", input("text", existing ? existing.modelsUrl || "" : "", "optional - found automatically"),
         "Where the provider lists its models (GET, OpenAI or Anthropic shape), on the base URL's host - the key " +
         "goes nowhere else. Left empty, fetch models tries the preset's address, then <base URL>/v1/models, " +
         "<origin>/v1/models and <origin>/models.");
       var userAgent = field(form, "User-Agent", input("text", existing ? existing.userAgent || "" : "", "optional - the runtime's own"),
         "Sent with every request to this endpoint: the sessions', and fetch models, test and detect here. Empty: " +
-        "Claude Code's runtime default (Bun/<version>), or on Anthropic's API the CLI's own. Printable ASCII, " +
+        "\"node\" (what the local forwarder and the app send by default), or on Anthropic's API the CLI's own. Printable ASCII, " +
         "300 characters at most.");
       var sessionHeader = field(form, "Session header", input("text", existing ? existing.sessionHeader || "" : "", "optional, e.g. x-opencode-session"),
         "Header carrying a stable per-conversation ID on every Messages request (and on test and detect here) for " +
@@ -5085,7 +5418,7 @@
       detect.type = "button";
       detect.title = "Send one minimal request with each level to this provider's first model and tick the ones it accepts";
       detect.disabled = !(existing && existing.keyOk && existing.models.length);
-      if (detect.disabled) detect.title = existing ? "Needs the key and at least one model" : "Save the provider and add a model first";
+      if (detect.disabled) detect.title = existing ? (existing.keyOk ? "Needs at least one model" : "Needs the key and at least one model") : "Save the provider and add a model first";
       detect.addEventListener("click", function () {
         detect.disabled = true;
         detect.textContent = "detecting...";
@@ -5118,7 +5451,9 @@
           if (!pr) return;
           id.value = pr.id;
           url.value = pr.baseUrl;
-          key.placeholder = pr.keyHint || "API key";
+          key.dataset.hint = pr.keyHint || "API key";
+          noKey.checked = pr.noKey === true;
+          syncNoKey();
           modelsUrl.value = pr.modelsUrl || "";
           userAgent.value = pr.userAgent || "";
           sessionHeader.value = pr.sessionHeader || "";
@@ -5132,13 +5467,14 @@
       save.type = "button";
       save.addEventListener("click", function () {
         save.disabled = true;
-        var payload = { id: id.value, baseUrl: url.value, apiKey: key.value, preset: chosenPreset, modelsUrl: modelsUrl.value,
+        var payload = { id: id.value, baseUrl: url.value, apiKey: key.value, noKey: noKey.checked === true, preset: chosenPreset, modelsUrl: modelsUrl.value,
           userAgent: userAgent.value, sessionHeader: sessionHeader.value,
           effort: EFFORT_LEVELS.filter(function (lv) { return levelBoxes[lv].checked; }) };
         if (stripBilling) payload.stripBillingHeader = stripBilling.checked;
         api.customModelsProviderSet(payload).then(function (r) {
           if (failed(r)) { save.disabled = false; toast("Could not save: " + reason(r), true); return; }
           refresh(r);
+          if (r.noKeyCleared) toast("Provider " + (existing ? existing.id : payload.id.trim()) + ": its base URL moved to another host, so \"needs no API key\" was cleared", true);
           if (r.keyCleared || r.headersCleared) {
             toast("Provider " + (existing ? existing.id : payload.id.trim()) + " saved - its base URL moved to another host, so " +
               (r.keyCleared && r.headersCleared ? "the stored key and the custom headers were" : r.keyCleared ? "the stored key was" : "the custom headers were") +
@@ -5193,25 +5529,29 @@
         "/anthropic API does). Off: that tool is stripped from its requests and the model is not offered as the " +
         "web-search model above. The model can still search through Claude Code's own WebSearch tool - that " +
         "search then runs where the Web search setting says, Anthropic by default.");
-      // The CLI trusts only the id for a model's context window: 200k for
-      // anything it does not know, 1M when the id ends in [1m]. The window
-      // drives the context gauge and auto-compaction.
-      var inheritedContext = p.context === "200k" || p.context === "both" ? p.context : "1m";
+      // The window Claude Code works with (context gauge, auto-compaction):
+      // 1M through the [1m] id, else the size declared for the session.
+      var inheritedContext = CONTEXT_LABELS.some(function (c) { return c[0] === p.context; }) ? p.context : "1m";
       var context = el("select", "cdbx-select");
-      [["200k", "200k - listed as claude-<id>"],
-       ["1m", "1M - listed as claude-<id>[1m], under its plain name"],
-       ["both", "both - two entries, \"<name>\" and \"<name> 1M\", like Sonnet and Opus"]].forEach(function (c) {
+      CONTEXT_LABELS.forEach(function (c) {
         var o = el("option", "", c[1]);
         o.value = c[0];
         context.appendChild(o);
       });
       context.value = existing && existing.context ? existing.context : inheritedContext;
       field(form, "Context window", context,
-        "What Claude Code believes the model's window is - it reads only the id: 200k for a model it does not " +
-        "know, 1M when the id ends in [1m]. It sets the context gauge and when the session auto-compacts, so a " +
-        "natively-1M model left on 200k is compacted at 200k. \"both\" is for a provider that prices the two windows " +
-        "differently. The provider receives the bare id either way." +
+        "The window Claude Code works with for this model: it sets the context gauge and when the session " +
+        "auto-compacts. Pick the model's real window or less - past it the provider refuses the request instead " +
+        "of the session compacting. \"both\" is for a provider that prices the two windows differently. The " +
+        "provider receives the bare id either way." +
         (presetContext(p, lastState) ? " Preset default: " + inheritedContext + "." : " Default here: " + inheritedContext + "."));
+      // Shown when it applies: this model listed under its bare id.
+      var sharedNote = el("div", "cdbx-note cdbx-models-shared-context", SHARED_CONTEXT_NOTE +
+        (lastState && lastState.sharedContext ? " Now: " + Math.round(lastState.sharedContext / 1000) + "k." : ""));
+      form.appendChild(sharedNote);
+      function syncShared() { sharedNote.style.display = context.value === "1m" ? "none" : ""; }
+      context.addEventListener("change", syncShared);
+      syncShared();
       var badge = field(form, "Badge", input("text", existing ? existing.badge : "", "optional, e.g. beta"),
         "Optional neutral badge next to the name.");
       // The sub-agent type: handed to the CLI with every new session, so
@@ -5346,9 +5686,9 @@
       // Under the Options heading renderCu draws.
       sharedSection: true,
       title: "Show the glow while Claude uses the computer",
-      note: "An orange glow around the screen shows that Claude is using the computer; with Anthropic's drawn " +
-        "cursor it becomes a thin rim with Claude's own arrow. X11 with a compositing manager shows Anthropic's " +
-        "glow; sway, Hyprland, niri and KDE Plasma (Wayland) show it when the bundled bridge can draw it. A " +
+      note: "A thin orange rim at the screen edge shows that Claude is using the computer; with Anthropic's drawn " +
+        "cursor it also shows Claude's own arrow. X11 with a compositing manager shows Anthropic's glow; sway, " +
+        "Hyprland, niri, KDE Plasma and GNOME (Wayland) show it when the bundled bridge can draw it. A " +
         "KDE bridge without the glow overlay keeps drawing its own glow. Off: no glow, rim or drawn cursor; Computer Use itself " +
         "works the same. Applies from the next Computer Use task.",
       ariaLabel: "show the glow while Claude uses the computer",
@@ -5403,8 +5743,9 @@
     main.appendChild(title);
     main.appendChild(el("div", "cdbx-note",
       "Anthropic's GrowthBook flag " + id + ", not a switch of this package. While Claude uses the computer, the " +
-      "glow becomes a thin rim and an arrow glides to each click target before the real pointer follows - about " +
-      "half a second per click. It shows wherever the glow is shown: X11 with a compositing manager, and sway, " +
+      "glow also shows an arrow: the arrow glides to each click target before the real pointer follows - about " +
+      "half a second per click - or jumps there at once when nobody is at the computer (no input of yours for 5 " +
+      "minutes, or the screen locked). It shows wherever the glow is shown: X11 with a compositing manager, and sway, " +
       "Hyprland, niri, KDE Plasma and GNOME (Wayland) when the bundled bridge draws the glow. It has none on a " +
       "background display, on X11 without a compositing manager, or with the glow switched off."));
     main.appendChild(el("div", "cdbx-note",
@@ -6085,6 +6426,43 @@
       return bits.join(" - ");
     }
 
+    // The Ollama line under "Gateway base URL" (issue #377): asked of the main
+    // side when the panel opens, when that key or the provider is saved, and
+    // on "check again". Main reads the address itself and asks only a gateway
+    // on this machine; the answer is kept here, so redrawing the rows (the
+    // filter box) does not ask again.
+    var ollamaRes = null, ollamaSeq = 0, ollamaMain = null;
+    function ollamaApplies() {
+      return currentProvider() === "gateway" && typeof api.deployOllama === "function";
+    }
+    function paintOllama() {
+      if (!ollamaMain) return;
+      var old = ollamaMain.querySelector(".cdbx-deploy-ollama");
+      if (old) old.remove();
+      var t = deployOllamaText(ollamaRes);
+      if (!t) return;
+      var line = el("div", "cdbx-note cdbx-deploy-ollama" + (t.bad ? " cdbx-warn" : ""), t.text);
+      var again = el("button", "cdbx-clear", "check again");
+      again.type = "button";
+      again.title = "Ask the Ollama server at this address again";
+      again.addEventListener("click", function () { again.disabled = true; probeOllama(); });
+      line.appendChild(again);
+      ollamaMain.appendChild(line);
+    }
+    function probeOllama() {
+      var seq = ++ollamaSeq;
+      if (!ollamaApplies()) { ollamaRes = null; paintOllama(); return; }
+      api.deployOllama().then(function (r) {
+        if (seq !== ollamaSeq) return;
+        ollamaRes = !failed(r) && r && r.ollama ? r.ollama : null;
+        paintOllama();
+      }, function () {
+        if (seq !== ollamaSeq) return;
+        ollamaRes = null;
+        paintOllama();
+      });
+    }
+
     // One row per key. Every control commits through the same save(), so the
     // state line, the clear chip and the restart bar stay in sync however the
     // value was edited.
@@ -6149,6 +6527,13 @@
           // Only the provider changes which rows belong on screen; redrawing on
           // every other save would tear down the row being edited.
           if (entry.key === "inferenceProvider") draw(search.value);
+          // A new address or provider: the old answer is not shown under it
+          // while the new one is asked.
+          if (entry.key === "inferenceProvider" || entry.key === "inferenceGatewayBaseUrl") {
+            ollamaRes = null;
+            paintOllama();
+            probeOllama();
+          }
           toast(entry.key + (isSet(values[entry.key]) ? " saved" : " removed") + " - restart to apply");
         }, function (err) {
           toast("Could not save " + entry.key + ": " +
@@ -6192,6 +6577,13 @@
           opt.value = o;
           control.appendChild(opt);
         });
+        if (isSet(value) && entry.options.indexOf(String(value)) < 0) {
+          // A stored value the catalog does not list (an old list, or a value written by hand):
+          // show it instead of a blank select, so the user sees what is stored and can replace it.
+          var stale = el("option", "", String(value) + " (not accepted by this build)");
+          stale.value = String(value);
+          control.appendChild(stale);
+        }
         control.value = isSet(value) ? String(value) : "";
         control.disabled = readOnly || !!entry.lock;
         control.addEventListener("change", function () { save(control.value || null); });
@@ -6251,6 +6643,7 @@
       }
 
       syncClear();
+      if (entry.key === "inferenceGatewayBaseUrl") { ollamaMain = main; paintOllama(); }
       return node;
     }
 
@@ -6298,6 +6691,7 @@
     }
     draw(initFilter);
     syncSetCount();
+    probeOllama();
 
     // --- raw file + paths --------------------------------------------------
     var rawHead = el("div", "cdbx-sec-h");
@@ -7074,6 +7468,8 @@
 
   var EXTRA_SEARCH_STATIC = [
     // Community Features - Code
+    { kind: "features", title: "Sessions in the sidebar", rowTitle: "Sessions in the sidebar",
+      keywords: "sessions archived archive list view all history sidebar nav chat recents" },
     { kind: "features", title: "Panel tabs", rowTitle: "Panel tabs",
       keywords: "layout split divider resize background live preview side by side code tab" },
     { kind: "features", title: "Files quick open", rowTitle: "Files quick open",
@@ -7082,6 +7478,8 @@
       keywords: "expand collapse all button branched from committed work latest turn scope source control git" },
     { kind: "features", title: "Load large sessions in full", rowTitle: "Load large sessions in full",
       keywords: "transcript limits too large 50 mib 32 mib 256 mib 192 mib subagents browser screenshots memory" },
+    { kind: "features", title: "Code session instructions", rowTitle: "Code session instructions",
+      keywords: "system prompt append custom instructions claude code session persona rules" },
     { kind: "features", title: "Native dialog with 'Allow always' for starting other sessions",
       rowTitle: "Native dialog with 'Allow always' for starting other sessions",
       keywords: "session start native dialog asking project displayed local destination permission mode preset cloud" },

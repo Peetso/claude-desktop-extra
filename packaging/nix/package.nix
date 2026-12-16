@@ -67,9 +67,9 @@
 
 let
   # Updated automatically by CI (build-and-release.yml) on each release.
-  version = "18.19841.1"; # pkgver: always the upstream Claude Desktop version
+  version = "19.9903.1"; # pkgver: always the upstream Claude Desktop version
   pkgrel = "4"; # Arch-style release counter: bumped on re-releases of the same upstream version, reset to 1 on version bumps
-  hash = "sha256-p+bpzFBgVTcQ5goDySFmC0aV7i1vSkHtCMBqEDUYnxY=";
+  hash = "sha256-EbxH53ImwLJaGe5dO34UwmMm+u5WizhoDtYbiXS1vEI=";
   # Every release publishes under its own tag (v<version> for pkgrel 1,
   # v<version>-<pkgrel> for re-releases) and its assets are never overwritten
   # afterwards, so this URL is immutable and a pinned flake.lock keeps fetching
@@ -99,7 +99,7 @@ stdenvNoCC.mkDerivation {
   inherit version;
 
   src = fetchurl {
-    url = "https://github.com/patrickjaja/claude-desktop-extra/releases/download/${releaseTag}/claude-desktop-${version}-linux.tar.gz";
+    url = "https://github.com/patrickjaja/claude-desktop-extra/releases/download/${releaseTag}/claude-desktop-${version}-${pkgrel}-linux.tar.gz";
     inherit hash;
   };
 
