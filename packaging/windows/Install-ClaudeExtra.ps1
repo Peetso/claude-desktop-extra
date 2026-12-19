@@ -64,6 +64,24 @@ function Find-OfficialData {
   $found[0]
 }
 
+# True when the asar's .vite/build/index.pre.js carries the Extra's profile
+# module (every Windows build injects it there). Reads only the asar header
+# and that one file, not the whole archive.
+function Test-ExtraAsar([string]$Asar) {
+  if (-not (Test-Path $Asar)) { return $false }
+  $fs = [System.IO.File]::OpenRead($Asar)
+  try {
+    $br = New-Object System.IO.BinaryReader($fs)
+    [void]$br.ReadUInt32(); $headerSize = $br.ReadUInt32(); [void]$br.ReadUInt32(); $jsonLen = $br.ReadUInt32()
+    $header = [System.Text.Encoding]::UTF8.GetString($br.ReadBytes([int]$jsonLen)) | ConvertFrom-Json
+    $entry = $header.files.'.vite'.files.build.files.'index.pre.js'
+    if (-not $entry -or $entry.unpacked) { return $false }
+    [void]$fs.Seek(8 + [int64]$headerSize + [int64]$entry.offset, 'Begin')
+    $text = [System.Text.Encoding]::UTF8.GetString($br.ReadBytes([int]$entry.size))
+    return $text.Contains('__cdbWinProfileDir')
+  } catch { return $false } finally { $fs.Dispose() }
+}
+
 # True when %APPDATA%\Claude-official is our link (shared mode is on).
 function Test-SharedMode {
   $i = Get-Item $OfficialLink -Force -ErrorAction SilentlyContinue
@@ -188,6 +206,13 @@ if ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe'))) {
     Copy-Item -Recurse -Force $SourceDir $staging
   }
   if (-not (Test-Path (Join-Path $staging 'claude.exe'))) { throw "claude.exe missing after unpacking to $staging" }
+  # Refuse a package whose app.asar is Anthropic's unpatched one: it starts,
+  # but as the plain app (no Extra settings, profiles ignored), and it would
+  # replace a working install.
+  if (-not (Test-ExtraAsar (Join-Path $staging 'resources\app.asar'))) {
+    Remove-Item -Recurse -Force $staging
+    throw "This package's resources\app.asar has no Extra code (it is Anthropic's unpatched app). Nothing was changed; use a release zip from github.com/stratosjl/claude-desktop-extra or rebuild it."
+  }
   if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
   Rename-Item $staging 'app'
   foreach ($f in @('VERSION.txt', 'README-Windows.txt', 'Install-ClaudeExtra.ps1', 'Install.cmd')) {
