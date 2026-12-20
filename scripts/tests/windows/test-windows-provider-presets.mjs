@@ -10,13 +10,14 @@
  *                                 block written as the hand-owned .jsonc,
  *                                 the same way test-custom-models-main.mjs
  *                                 loads it: config validation, the picker
- *                                 entries, cliEnv(), routes.json;
- *   js/custom_models_preload.js - fed the env cliEnv() produced and the
- *                                 routes.json it wrote, with a recording
- *                                 fetch: where a request for each listed id
- *                                 goes, with which headers and model id.
+ *                                 entries, the session environment;
+ *   js/custom_models_gateway.js - the in-app forwarder main starts (on win32
+ *                                 127.0.0.1 behind a secret path), with its
+ *                                 outbound hop recorded and answered on
+ *                                 127.0.0.1: where a request for each listed
+ *                                 id goes, with which headers and model id.
  *
- * No request reaches the network. It proves the configurations, not the
+ * No request leaves this machine. It proves the configurations, not the
  * providers. Runs in the repo as is (custom models load on win32 upstream).
  */
 import { readFileSync, mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
@@ -25,6 +26,7 @@ import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import Module from "node:module";
+import http from "node:http";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const DOC = join(ROOT, "docs/windows.md");
@@ -70,7 +72,34 @@ ok(blocks.length === Object.keys(EXPECTED_ORIGIN).length &&
    "the doc has exactly the pinned preset blocks (" + blocks.length + ")");
 ok(new Set(blocks.map((b) => b.name)).size === blocks.length, "block names are unique");
 
-// ---- module loaders (as test-custom-models-main.mjs / -preload.mjs) ----------
+// ---- the recording hop: the forwarder's outbound requests end here -----------
+// requestUpstream is the gateway's transport seam: each provider or Anthropic
+// hop is recorded (URL, headers, body) and answered by a server on 127.0.0.1.
+const hops = [];
+const recorder = http.createServer((req, res) => {
+  const i = Number(req.url.split("/")[2]);
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    if (hops[i]) hops[i].body = Buffer.concat(chunks).toString("utf8");
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"id":"msg_x","type":"message","role":"assistant","content":[],"usage":{"input_tokens":1,"output_tokens":1}}');
+  });
+});
+await new Promise((r) => recorder.listen(0, "127.0.0.1", r));
+const REC_PORT = recorder.address().port;
+function requestUpstream(url, o) {
+  // The Anthropic hop passes the origin as url and the path separately.
+  const i = hops.push({ url: o.path ? new URL(o.path, url).href : url.href, hop: o.hop, headers: o.headers }) - 1;
+  return http.request({ host: "127.0.0.1", port: REC_PORT, path: "/rec/" + i, method: o.method, headers: o.headers });
+}
+const header = (hop, name) => {
+  const h = (hop && hop.headers) || {};
+  const k = Object.keys(h).find((x) => x.toLowerCase() === name.toLowerCase());
+  return k === undefined ? undefined : String(h[k]);
+};
+
+// ---- module loaders (as test-custom-models-main.mjs) ---------------------------
 function loadMain(profileDir) {
   const handlers = {};
   const diag = [];
@@ -78,38 +107,23 @@ function loadMain(profileDir) {
     app: { getPath: () => profileDir, on: () => {} },
     ipcMain: { handle: (ch, fn) => { handlers[ch] = fn; } }
   };
-  const src = readFileSync(join(ROOT, "js/custom_models_main.js"), "utf8")
-    .replace('"__CDB_CM_PRELOAD_SRC__"', JSON.stringify("/*preload*/"));
   const sandbox = {
     require: (m) => (m === "electron" ? electron : Module.createRequire(import.meta.url)(m)),
-    process: { platform: "win32", env: {} }, console, setTimeout, clearTimeout, Buffer, URL, AbortController,
+    process: { platform: "win32", env: {}, pid: 4242 }, console, Buffer, URL, AbortController, TextEncoder, TextDecoder,
+    setTimeout, clearTimeout, setImmediate, clearImmediate, setInterval, clearInterval,
     fetch: () => Promise.reject(new Error("no network in this test"))
   };
   sandbox.globalThis = sandbox;
   sandbox.__cdbDiag = (l) => diag.push(l);
   const ctx = vm.createContext(sandbox);
   vm.runInContext(readFileSync(join(ROOT, "js/sender_guard.js"), "utf8"), ctx);
-  vm.runInContext(src, ctx);
-  return { h: handlers, api: sandbox.__cdbCustomModels, diag };
-}
-function loadPreload(env) {
-  const calls = [];
-  const rawFetch = function (input, init) {
-    calls.push({ url: typeof input === "string" ? input : input.href, init });
-    return Promise.resolve(new Response('{"id":"msg_x","type":"message","content":[]}',
-      { status: 200, headers: { "content-type": "application/json" } }));
-  };
-  rawFetch.preconnect = function () {};
-  const penv = Object.assign({ CDB_CUSTOM_MODELS_SELFTEST: "1", PATH: "C:\\Windows" }, env);
-  delete penv.CDB_CUSTOM_MODELS_LOG; // keep the test's log out of the temp profile's logs dir
-  const sandbox = {
-    require: (m) => Module.createRequire(import.meta.url)(m),
-    process: { env: penv, pid: 4242, execPath: "C:\\claude\\claude.exe" },
-    fetch: rawFetch, Response, Headers, URL, Buffer, console, TextDecoder, TextEncoder, ReadableStream
-  };
-  sandbox.globalThis = sandbox;
-  vm.runInNewContext(readFileSync(join(ROOT, "js/custom_models_preload.js"), "utf8"), vm.createContext(sandbox));
-  return { api: sandbox.__cdbCustomModelsPreload, hooked: sandbox.fetch, rawFetch, calls, env: penv };
+  // The build embeds the forwarder ahead of main; its hops go to the recorder.
+  vm.runInContext(readFileSync(join(ROOT, "js/custom_models_gateway.js"), "utf8"), ctx);
+  const G = sandbox.__cdbCmGateway;
+  const gws = [];
+  sandbox.__cdbCmGateway = { create: (o) => { const g = G.create(Object.assign({}, o, { requestUpstream })); gws.push(g); return g; } };
+  vm.runInContext(readFileSync(join(ROOT, "js/custom_models_main.js"), "utf8"), ctx);
+  return { h: handlers, api: sandbox.__cdbCustomModels, diag, gws };
 }
 const sender = { sender: { getURL: () => "https://claude.ai/code", isDestroyed: () => false } };
 function bootstrap() {
@@ -148,11 +162,25 @@ async function runConfig(providerTexts, keys) {
   const main = loadMain(dir);
   const read = await main.h["cdb-cm:pref-read"](sender);
   const cfg = main.api.readConfig();
-  const env = main.api.cliEnv({});
-  const routesPath = join(dir, "custom-models", "routes.json");
-  const routes = existsSync(routesPath) ? JSON.parse(readFileSync(routesPath, "utf8")) : null;
+  await main.api.whenRouting();
+  // The session environment as the app builds it (cliEnv() is async).
+  const base = { PATH: "C:\\Windows", ANTHROPIC_BASE_URL: "https://api.anthropic.com" };
+  const env = Object.assign({}, base, await main.api.cliEnv(base));
+  const gwEnv = main.gws.length ? main.gws[main.gws.length - 1].env() : {};
+  const routesLeft = existsSync(join(dir, "custom-models", "routes.json"));
   const boot = main.api.enrichBootstrap(bootstrap(), cfg);
-  return { dir, main, read, cfg, env, routes, boot };
+  return { dir, main, read, cfg, env, gwEnv, base: gwEnv.ANTHROPIC_BASE_URL, routesLeft, boot };
+}
+// One Messages request through the forwarder, as the CLI sends it.
+async function send(r, model) {
+  const before = hops.length;
+  const res = await fetch(r.base + "/v1/messages?beta=true", messagesInit(model));
+  await res.text();
+  return { status: res.status, hop: hops[before] };
+}
+function done(r) {
+  try { r.main.api.stopGateway(); } catch (e) {}
+  rmSync(r.dir, { recursive: true, force: true });
 }
 
 // ---- each block alone ----------------------------------------------------------
@@ -205,29 +233,26 @@ for (const b of blocks) {
   ok(listed.length >= p.models.length && listed.every((id) => surf("ccd").includes(id) && surf("code").includes(id)),
      b.name + ": picker lists " + listed.join(", "));
 
-  // CLI env: the preload is loaded, the key is NOT in the env, routes.json has it.
-  ok(typeof r.env.BUN_OPTIONS === "string" && /--preload=\S+preload\.js/.test(r.env.BUN_OPTIONS),
-     b.name + ": cliEnv() loads the preload through BUN_OPTIONS");
-  ok(typeof r.env.CDB_CUSTOM_MODELS_JSON === "string" && !r.env.CDB_CUSTOM_MODELS_JSON.includes(key),
-     b.name + ": the key is not in the session environment");
-  const rp = r.routes && r.routes.providers.find((x) => x.id === raw.id);
-  ok(rp && rp.apiKey === key && rp.baseUrl === p.baseUrl, b.name + ": routes.json carries base URL and key");
+  // Session env: on win32 the forwarder is a 127.0.0.1 base URL behind a
+  // secret path; the key stays in the app (not in the env, not on disk).
+  ok(/^http:\/\/127\.0\.0\.1:\d+\/[0-9a-f]{64}$/.test(r.base || "") && !("ANTHROPIC_UNIX_SOCKET" in r.gwEnv),
+     b.name + ": the local forwarder listens on 127.0.0.1 behind a secret path");
+  const sess = await r.main.api.spawnEnv(Object.assign({}, r.env), { model: listed[0] });
+  ok(sess && sess.ANTHROPIC_BASE_URL === r.base && !JSON.stringify(sess).includes(key),
+     b.name + ": a session on " + listed[0] + " is pointed at the forwarder, without the key in its environment");
+  ok(!r.routesLeft, b.name + ": no routes.json with the key in the profile");
 
   // Routing: a request for each listed id leaves for <baseUrl>/v1/messages.
-  const pre = loadPreload(r.env);
-  ok(!!pre.api && pre.hooked !== pre.rawFetch, b.name + ": the preload hooks fetch from the env cliEnv() produced");
   for (const m of p.models) {
     for (const id of r.main.api.listedIds(m)) {
-      const before = pre.calls.length;
-      await pre.hooked(ANTHROPIC, messagesInit(id));
-      const c = pre.calls[before];
-      const h = c && c.init && c.init.headers;
-      const body = c && c.init && typeof c.init.body === "string" ? JSON.parse(c.init.body) : {};
-      ok(c && c.url === p.baseUrl + "/v1/messages", b.name + ": " + id + " -> " + (c && c.url));
-      ok(h instanceof Headers && h.get("x-api-key") === key && !h.has("authorization") &&
-         !/oauth/.test(h.get("anthropic-beta") || ""),
+      const { status, hop } = await send(r, id);
+      const body = hop && hop.body ? JSON.parse(hop.body) : {};
+      const url = hop ? hop.url.split("?")[0] : "";
+      ok(status === 200 && hop && hop.hop === "provider" && url === p.baseUrl + "/v1/messages", b.name + ": " + id + " -> " + (hop && hop.url));
+      ok(header(hop, "x-api-key") === key && header(hop, "authorization") === undefined &&
+         !/oauth/.test(header(hop, "anthropic-beta") || ""),
          b.name + ": " + id + " carries the provider key, never the subscription's Authorization or oauth beta");
-      ok(!raw.headers || Object.keys(raw.headers).every((k) => { try { return h.get(k) === raw.headers[k]; } catch (e) { return false; } }),
+      ok(!raw.headers || Object.keys(raw.headers).every((k) => header(hop, k) === raw.headers[k]),
          b.name + ": " + id + " carries the entry's custom headers");
       ok(body.model === m.id && Array.isArray(body.tools) && body.tools[0].name === "Read" &&
          body.tool_choice && body.tool_choice.type === "auto",
@@ -235,11 +260,11 @@ for (const b of blocks) {
     }
   }
   // A Claude model in the same session still goes to Anthropic untouched.
-  const n = pre.calls.length;
-  await pre.hooked(ANTHROPIC, messagesInit("claude-opus-5"));
-  ok(pre.calls[n] && pre.calls[n].url === ANTHROPIC && pre.calls[n].init.headers.authorization === "Bearer sk-ant-oat-SUBSCRIPTION-TOKEN",
+  const c = await send(r, "claude-opus-5");
+  ok(c.status === 200 && c.hop && c.hop.hop === "upstream" && c.hop.url.split("?")[0] === ANTHROPIC &&
+     header(c.hop, "authorization") === "Bearer sk-ant-oat-SUBSCRIPTION-TOKEN" && JSON.parse(c.hop.body).model === "claude-opus-5",
      b.name + ": a Claude model in the same session still goes to Anthropic, unchanged");
-  rmSync(r.dir, { recursive: true, force: true });
+  done(r);
 }
 
 // ---- all blocks together: several providers, one switch -------------------------
@@ -249,27 +274,31 @@ for (const b of blocks) {
   // Placeholders shared by two blocks (the LiteLLM key) get one stand-in.
   const uniq = [...new Map(keys).entries()];
   const r = await runConfig(parsed.map(({ b }) => b.text), uniq);
-  const totalModels = parsed.reduce((s, { raw }) => s + raw.models.length, 0);
+  // OpenRouter's moonshotai/kimi-k3.1-pro and Together's moonshotai/Kimi-K3.1-Pro
+  // differ only by case, which the forwarder cannot tell apart: the second one
+  // is skipped with a warning (docs/windows.md says so under Together).
+  const CASE_TWIN = /provider together: moonshotai\/Kimi-K3\.1-Pro would be listed as .* only by case/;
+  const totalModels = parsed.reduce((s, { raw }) => s + raw.models.length, 0) - 1;
   const warnings = r.main.diag.filter((l) => /\[custom-models\] config:/.test(l));
-  ok(warnings.length === 0, "no warning with every provider loaded" + (warnings.length ? " - " + warnings.join(" | ") : ""));
+  ok(warnings.length === 1 && CASE_TWIN.test(warnings[0]),
+     "with every provider loaded, the only warning is Together's case twin of OpenRouter's Kimi K3.1 Pro" +
+     (warnings.length ? " - " + warnings.join(" | ") : ""));
   ok(r.cfg.providers.length === parsed.length, "all " + parsed.length + " providers accepted side by side");
   const aliases = r.cfg.providers.flatMap((p) => p.models.map((m) => m.alias));
   ok(aliases.length === totalModels && new Set(aliases).size === totalModels,
      "all " + totalModels + " models routed under distinct ids");
-  const pre = loadPreload(r.env);
+  const keyOf = new Map(uniq);
   let right = 0;
   for (const p of r.cfg.providers) {
+    const { raw } = parsed.find((x) => x.raw.id === p.id);
     for (const m of p.models) {
-      const before = pre.calls.length;
-      await pre.hooked(ANTHROPIC, messagesInit(r.main.api.listedIds(m)[0]));
-      const c = pre.calls[before];
-      const rp = r.routes.providers.find((x) => x.id === p.id);
-      if (c && c.url === p.baseUrl + "/v1/messages" && c.init.headers.get("x-api-key") === rp.apiKey &&
-          JSON.parse(c.init.body).model === m.id) right++;
+      const { hop } = await send(r, r.main.api.listedIds(m)[0]);
+      if (hop && hop.url.split("?")[0] === p.baseUrl + "/v1/messages" && header(hop, "x-api-key") === keyOf.get(raw.apiKey) &&
+          JSON.parse(hop.body).model === m.id) right++;
     }
   }
   ok(right === totalModels, "switching between models: each one reaches its own provider with its own key (" + right + "/" + totalModels + ")");
-  rmSync(r.dir, { recursive: true, force: true });
+  done(r);
 }
 
 // ---- why the OpenAI-only hosts are documented as "no" ----------------------------
@@ -277,13 +306,13 @@ for (const b of blocks) {
   console.log("\n--- OpenAI-only base URLs (documented as not routable)");
   const r = await runConfig([JSON.stringify({ id: "nim-direct", baseUrl: "https://integrate.api.nvidia.com/v1",
     apiKey: "test-key-nim-direct-0123456789", models: [{ id: "moonshotai/kimi-k3.1-pro" }] })], []);
-  const pre = loadPreload(r.env);
-  await pre.hooked(ANTHROPIC, messagesInit("claude-moonshotai/kimi-k3.1-pro[1m]"));
-  ok(pre.calls[0] && pre.calls[0].url === "https://integrate.api.nvidia.com/v1/messages",
-     "an OpenAI base URL loses its /v1 and gets Anthropic Messages at /v1/messages (" + (pre.calls[0] && pre.calls[0].url) +
+  const { hop } = await send(r, "claude-moonshotai/kimi-k3.1-pro[1m]");
+  ok(hop && hop.url.split("?")[0] === "https://integrate.api.nvidia.com/v1/messages",
+     "an OpenAI base URL loses its /v1 and gets Anthropic Messages at /v1/messages (" + (hop && hop.url) +
      ") - the route NVIDIA answers 404, hence the LiteLLM entry");
-  rmSync(r.dir, { recursive: true, force: true });
+  done(r);
 }
 
+recorder.close();
 console.log("\n" + pass + " passed, " + fail + " failed");
 process.exit(fail ? 1 : 0);

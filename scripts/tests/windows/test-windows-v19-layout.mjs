@@ -98,7 +98,8 @@ try {
   // ------------------------------------------------------------- archive grace G
   {
     const src = readFileSync(join(ROOT, "scripts/tests/community/test-auto-archive-grace.mjs"), "utf8");
-    const m = /const fixture = `([\s\S]*?)`;\n/.exec(src);
+    // upstream's 19.9903.1-shape fixture (named fixtureOld since v19.28495.1)
+    const m = /const fixture(?:Old)? = `([\s\S]*?)`;\n/.exec(src);
     const OLD_CALL = "let v$=await i$.inspectSessionWorktree(null,r$);";
     ok(m && m[1].includes(OLD_CALL) && m[1].includes("i$={inspectSessionWorktree:async()=>null}"), "archive grace G: upstream's engine fixture found");
     if (m) {
@@ -134,7 +135,9 @@ try {
       const app = { isPackaged: true, getPath: (n) => paths[n], setPath: (n, v) => { paths[n] = v; }, exit() {} };
       const electron = { app, dialog: { showErrorBox() {} }, shell: { openExternal() {} } };
       const proc = { platform: "win32", argv: ["claude.exe"].concat(argv), env: Object.assign({ LOCALAPPDATA: scratch }, env) };
-      const sb = { require: (m) => (m === "electron" ? electron : require(m)), process: proc, console, Date, Math, String, JSON };
+      // path.win32, as in the Windows app: the harness also runs on Linux (CI).
+      const sb = { require: (m) => (m === "electron" ? electron : m === "path" ? require("path").win32 : require(m)),
+        process: proc, console, Date, Math, String, JSON };
       sb.globalThis = sb;
       vm.runInNewContext(readFileSync(file, "utf8"), vm.createContext(sb));
       return { paths, env: proc.env, g: sb };

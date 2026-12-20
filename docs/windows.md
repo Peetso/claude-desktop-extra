@@ -67,7 +67,7 @@ Known limits: **Start at login** starts the default profile; all profiles share 
 
 Identical to Linux ([custom-models.md](custom-models.md)), with the Windows paths above. Tested provider entries (DeepSeek, Kimi, GLM, MiniMax, OpenRouter, Together, NVIDIA NIM and Groq) are in [Model providers](#model-providers-for-custom-models-windows-build) below.
 
-The model routing loads a preload into the Claude Code CLI through `BUN_OPTIONS`, which cannot carry a space. When the user folder has one (`C:\Users\John Smith`), the preload is passed through the profile folder's 8.3 short name (`C:\Users\JOHNSM~1\...`). On a drive with short names turned off, sessions are not routed and `claude-patches.log` says so; giving the folder with the space a short name (`fsutil file setshortname`, as administrator) is the workaround; `CLAUDE_USER_DATA_DIR` no longer is, since the app ignores it from 19.9903.1.
+Since Claude Code 2.1.339 the CLI loads no preload, so the routing runs in the app itself. A local forwarder (upstream's `js/custom_models_gateway.js`) listens on `127.0.0.1` behind a random secret path, and each local Code session gets `ANTHROPIC_BASE_URL=http://127.0.0.1:<port>/<secret>`. A space in the user folder no longer matters. When the forwarder is up, `claude-patches.log` shows `routing: local forwarder listening (127.0.0.1)`.
 
 ## Settings files
 
@@ -165,7 +165,7 @@ This page covers the providers people ask about most for [custom models](custom-
 - the sign-in methods the provider officially supports,
 - the known limitations.
 
-It is a fork-only page. The feature itself is upstream's (`js/custom_models_main.js`, `js/custom_models_preload.js`) and runs unchanged in the Windows build.
+It is a fork-only page. The feature itself is upstream's (`js/custom_models_main.js`, `js/custom_models_gateway.js`) and runs unchanged in the Windows build.
 
 Last checked 2026-12-15. Each claim comes either from the provider's own documentation (linked) or from a request sent without a key, or with a deliberately invalid one, to the endpoint on that date ("probe"). No real key was used. Model ids change from month to month. Treat the ids below as examples and use **Fetch models** on the provider's card in Settings → Extra → Models to get the current list.
 
@@ -177,17 +177,17 @@ The facts below come from the code, not from upstream's documentation.
 
 | Capability | Today | Where |
 |---|---|---|
-| Wire protocol | **Anthropic Messages only.** Every routed request is `POST <baseUrl>/v1/messages`. There is no OpenAI `chat/completions` or `responses` adapter. | `js/custom_models_preload.js` (`target = providerBase(p) + "/v1/messages"`) |
+| Wire protocol | **Anthropic Messages only.** Every routed request is `POST <baseUrl>/v1/messages`. There is no OpenAI `chat/completions` or `responses` adapter. | `js/custom_models_gateway.js` (`target = providerBase(p) + "/v1/messages"`) |
 | Base URL | Any `http(s)` URL. A trailing `/`, `/v1` or `/v1/messages` is removed, so `https://host/v1` becomes `https://host` and requests go to `https://host/v1/messages`. | `normaliseProvider()` in `js/custom_models_main.js` |
-| Auth sent to the provider | `x-api-key: <key>` only. The subscription's `Authorization` header and `oauth-*` betas never leave for another provider. | `outHeaders()` / `nativeHeaders()` in the preload |
+| Auth sent to the provider | `x-api-key: <key>` only. The subscription's `Authorization` header and `oauth-*` betas never leave for another provider. | `outHeaders()` / `nativeHeaders()` in the forwarder |
 | Where the key comes from | In this order: `apiKey` (inline), `apiKeyEnv` (a variable in the app's environment), `apiKeyFile` (`~/` or `~\` is expanded on Windows), then a key saved from the Settings page (`custom-models\secrets.json`). | `resolveKey()` |
-| Key confinement | A saved key and saved headers go only to the origin they were saved for. `modelsUrl` must be on the same host. Redirects to another host are refused. | `sameOrigin()`, preload redirect check |
+| Key confinement | A saved key and saved headers go only to the origin they were saved for. `modelsUrl` must be on the same host. Redirects to another host are refused. | `sameOrigin()`, the forwarder's redirect check |
 | Custom headers | `headers: { name: value }`, validated as HTTP tokens and added to every request. Plus `userAgent`, `sessionHeader` and `stripBillingHeader`. | `normaliseProvider()`, `applyProviderHeaders()` |
 | Model ids | Any id matching `[A-Za-z0-9][A-Za-z0-9._:/-]{0,120}` (slashes are allowed, as in `moonshotai/kimi-k3.1-pro`). Each is listed to the CLI as `claude-<id>`, or `claude-<id>[1m]` for a 1M window. | `ID_RE`, `aliasFor()`, `listedIds()` |
 | Several providers | Yes, any number. When two providers list the same id, each copy is listed as `claude-<provider>-<id>`. | `sharedAliases()` |
-| Switching | Pick the model in the Code tab's picker, or use it as a sub-agent type (`Agent(subagent_type: "<name>")`). Routes apply live: `routes.json` is re-read on the next request. | `syncRoutes()` |
+| Switching | Pick the model in the Code tab's picker, or use it as a sub-agent type (`Agent(subagent_type: "<name>")`). Routes apply live: the forwarder reads them from memory on every request. | `syncRoutes()` |
 
-**Windows key storage.** `secrets.json` and `routes.json` are written with mode `0600` inside a `0700` folder. On Windows those mode bits do nothing: Node maps them to the read-only attribute only. The real protection is the ACL of `%APPDATA%\Claude`, which by default gives access to your user, SYSTEM and Administrators. The same is true of an `apiKeyFile`. Neither file is encrypted (nothing uses DPAPI or Electron `safeStorage`). Keep keys out of folders that sync to the cloud. Prefer the Settings page or `apiKeyFile` over an inline `apiKey` in the `.jsonc`, because people paste that file into bug reports.
+**Windows key storage.** `secrets.json` is written with mode `0600` inside a `0700` folder (the forwarder keeps the routes in memory; a `routes.json` left by an older build is deleted at start). On Windows those mode bits do nothing: Node maps them to the read-only attribute only. The real protection is the ACL of `%APPDATA%\Claude`, which by default gives access to your user, SYSTEM and Administrators. The same is true of an `apiKeyFile`. Neither is encrypted (nothing uses DPAPI or Electron `safeStorage`). Keep keys out of folders that sync to the cloud. Prefer the Settings page or `apiKeyFile` over an inline `apiKey` in the `.jsonc`, because people paste that file into bug reports.
 
 ### Compatibility matrix
 
@@ -345,7 +345,7 @@ One key reaches many models. **Fetch models** sets each model's window from Open
 
 #### Together
 
-The Anthropic endpoint is on `api.together.ai`, not `api.together.xyz` ([source](https://docs.together.ai/docs/inference/messages-api)). It does not run the server tools (`web_search`, `web_fetch`, `code_execution`), so every model is marked `"webSearch": false`. Pick a **Web search model** on another provider, or a Claude model, so that searches still work from these sessions. `cache_control` has no effect and PDF `document` blocks return 400. Images work on GLM-5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro only. `GET https://api.together.ai/v1/models` answers 401 without a key (probe), so **Fetch models** can use it.
+The Anthropic endpoint is on `api.together.ai`, not `api.together.xyz` ([source](https://docs.together.ai/docs/inference/messages-api)). It does not run the server tools (`web_search`, `web_fetch`, `code_execution`), so every model is marked `"webSearch": false`. Pick a **Web search model** on another provider, or a Claude model, so that searches still work from these sessions. `cache_control` has no effect and PDF `document` blocks return 400. Images work on GLM-5.3 Flash, DeepSeek V4.1 Flash and Kimi K3.1 Pro only. `GET https://api.together.ai/v1/models` answers 401 without a key (probe), so **Fetch models** can use it. If you also use the OpenRouter entry above, the app skips Together's `moonshotai/Kimi-K3.1-Pro` and logs a warning: its id differs from OpenRouter's `moonshotai/kimi-k3.1-pro` only by case, and the forwarder cannot tell the two apart. Keep the one you want.
 
 ```jsonc preset-test=together
 {
@@ -459,12 +459,12 @@ None of this is implemented yet. It is described here so that it can be built ag
 node scripts/tests/windows/test-windows-provider-presets.mjs
 ```
 
-The test runs the real `js/custom_models_main.js` and `js/custom_models_preload.js` with Electron stubbed, as `scripts/tests/community/test-custom-models-main.mjs` does. For every `jsonc preset-test=…` block on this page, it checks that:
+The test runs the real `js/custom_models_main.js` and `js/custom_models_gateway.js` with Electron stubbed, as `scripts/tests/community/test-custom-models-main.mjs` does. For every `jsonc preset-test=…` block on this page, it checks that:
 
 - the block is valid JSONC whose key is a `<YOUR_…>` placeholder,
 - the config validation accepts it with no warning, and the base URL keeps its expected origin,
 - every model is listed in the Code tab's bootstrap surfaces,
-- `cliEnv()` carries no key while `routes.json` carries the stand-in test key,
-- a request for each listed id leaves the preload for `<baseUrl>/v1/messages` with `x-api-key`, the block's headers and the provider's own model id, and no OAuth header.
+- the forwarder listens on `127.0.0.1` behind a secret path, a session's environment points at it without the key, and no `routes.json` is written,
+- a request for each listed id leaves the forwarder for `<baseUrl>/v1/messages` with `x-api-key`, the block's headers and the provider's own model id, and no OAuth header, while a Claude model still goes to Anthropic unchanged.
 
-It then loads all the blocks together and checks that they coexist. It proves the configurations, not the providers: no request reaches the network.
+It then loads all the blocks together and checks that they coexist. It proves the configurations, not the providers: the forwarder's outbound requests go to a recording server on `127.0.0.1`, so no request leaves the machine.
