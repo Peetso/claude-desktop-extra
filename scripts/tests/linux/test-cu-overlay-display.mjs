@@ -394,7 +394,7 @@ const GLOW_SET_RE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2\?\?null,(?:proce
 const TEACH_SET_RE = /function ([\w$]+)\(([\w$]+)\)\{([\w$]+)=\2\?\?null;let ([\w$]+)=([\w$]+)\(\);\4&&\4\.setBounds\(([\w$]+)\(\)\.workArea\)\}/;
 const GLOW_RE = /function ([\w$]+)\(([\w$]+)\)\{if\(!([\w$]+)\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
 // 10e (test-cu-wl-glow.mjs) puts the Wayland overlay's takeover in front.
-const GLOW_PATCHED_RE = /function ([\w$]+)\(([\w$]+)\)\{(?:if\(process\.platform==="linux"&&globalThis\.__cdbCuWlGlow\?\.show\?\.\(\2,[\w$]+,[\w$]+\)===!0\)return Promise\.resolve\(\);)?if\(!([\w$]+)\|\|process\.platform==="linux"&&globalThis\.__cdbCuGlowOff\?\.\(\)===!0\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
+const GLOW_PATCHED_RE = /function ([\w$]+)\(([\w$]+)\)\{(?:if\(process\.platform==="linux"&&globalThis\.__cdbCuWlGlow\?\.show\?\.\(\2,[\w$]+,[\w$]+,\(\)=>\{let [^;{}]+;return [\w$]+\}\)===!0\)return Promise\.resolve\(\);)?if\(!([\w$]+)\|\|process\.platform==="linux"&&globalThis\.__cdbCuGlowOff\?\.\(\)===!0\)return Promise\.resolve\(\);([\w$]+)&&=\(clearTimeout\(\4\),null\);let [\w$]+=\+\+[\w$]+;([\w$]+)\(!0\);/;
 // Sub-patch 10d: upstream's drawn-pointer factory, and our assignment in
 // front of it (captures: factory, wrapper).
 const DP_FACTORY_RE = /(?<![\w$.])function ([\w$]+)\(([\w$]+)\)\{return\{glideTo:([\w$]+)\(0,\(\(([\w$]+),([\w$]+)\)=>\{let [\w$]+=\2\(\5\);/;
@@ -425,6 +425,44 @@ function fnSource(s, name) {
     else if (c === "}" && --depth === 0) return s.slice(start, i + 1);
   }
   return null;
+}
+// Source of `var NAME={...};` (an object literal) with balanced braces; same string rule.
+function objDecl(s, name) {
+  const m = new RegExp("(?<![\\w$.])var " + esc(name) + "=\\{").exec(s);
+  if (!m) return "";
+  let depth = 0, q = null;
+  for (let i = m.index + m[0].length - 1; i < s.length; i++) {
+    const c = s[i];
+    if (q) { if (c === "\\") { i++; continue; } if (c === q) q = null; continue; }
+    if (c === '"' || c === "'" || c === "`") { q = c; continue; }
+    if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return s.slice(m.index, i + 1) + ";";
+  }
+  return "";
+}
+// One top-level declarator `NAME=<init>` of a `var a=..,NAME=..,b=..;` run, as
+// `var NAME=<init>;`: the init ends at the first `,` / `;` outside brackets,
+// strings and template literals (`${..}` nesting followed).
+function declOf(s, name) {
+  const m = new RegExp("(?:(?<![\\w$.])var |,)" + esc(name) + "=(?!=)").exec(s);
+  if (!m) return "";
+  const start = m.index + m[0].length;
+  const stack = [];
+  for (let i = start; i < s.length; i++) {
+    const c = s[i], top = stack[stack.length - 1];
+    if (top === '"' || top === "'") { if (c === "\\") i++; else if (c === top) stack.pop(); continue; }
+    if (top === "`") {
+      if (c === "\\") i++;
+      else if (c === "`") stack.pop();
+      else if (c === "$" && s[i + 1] === "{") { stack.push("${"); i++; }
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") stack.push(c);
+    else if (c === "(" || c === "[" || c === "{") stack.push(c);
+    else if (c === ")" || c === "]" || c === "}") stack.pop();
+    else if ((c === "," || c === ";") && stack.length === 0) return "var " + name + "=" + s.slice(start, i) + ";";
+  }
+  return "";
 }
 
 let skipped = false;
@@ -711,18 +749,41 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
       const cfg = /var ([\w$]+)=\{baseMs:[\d.]+,perBitMs:[\d.]+,targetPx:[\d.]+,minMs:[\d.]+,(?:maxMs:[\d.]+,)?curve:/.exec(dpChunk);
       const [, facName, wrapName] = DP_PATCHED_RE.exec(dpChunk) || [];
       const facSrc = facName ? fnSource(dpChunk, facName) : null;
-      const slice = cfg && facSrc ? dpChunk.slice(cfg.index, dpChunk.indexOf(facSrc) + facSrc.length) : "";
+      const planM = /globalThis\.__cdbCuGlidePlan=\{plan:([\w$]+),/.exec(dpChunk);
+      const planFnEnd = planM && fnSource(dpChunk, planM[1]) ? dpChunk.indexOf(fnSource(dpChunk, planM[1])) + fnSource(dpChunk, planM[1]).length : -1;
+      // v19.39161.1 moved the arrow's drawing helpers (drop shadow, lift scale,
+      // press keyframes) and the "arrived" test (`function X(a,b){return D(a,b)<=2}`,
+      // before the planner until then) out of the module to right after the
+      // planner: the cut takes that run of declarations along (no `function `
+      // before the arrived test, so an older bundle's next module never matches).
+      const planTail = planFnEnd > 0 ? /^(?:var (?:(?!function )[\s\S]){0,4000}?;)?function ([\w$]+)\(([\w$]+),([\w$]+)\)\{return [\w$]+\(\2,\3\)<=2\}/.exec(dpChunk.slice(planFnEnd)) : null;
+      const planEnd = planFnEnd > 0 && planTail ? planFnEnd + planTail[0].length : planFnEnd;
+      const dpModM = /var [\w$]+=null,[\w$]+=!1,[\w$]+=\[\];function [\w$]+\([\w$]+\)\{if\(![\w$]+&&![\w$]+\)return!0;/.exec(dpChunk);
+      const facEnd = facSrc ? dpChunk.indexOf(facSrc) + facSrc.length : -1;
+      const slice = cfg && facSrc
+        ? (dpModM && planEnd > cfg.index && dpModM.index > planEnd
+            ? dpChunk.slice(cfg.index, planEnd) + "\n" + dpChunk.slice(dpModM.index, facEnd)
+            : dpChunk.slice(cfg.index, facEnd))
+        : "";
       check("drawn-pointer module located (config .. factory, with our assignment)", !!slice && DP_PATCHED_RE.test(slice), true);
+      // v19.39161.1 moved the arrow's constants (path, scale, strokes) into a
+      // shared style object declared before the module (`var X={arrowColor:..}`)
+      // that the module reads as `X.scale.screen`, `X.arrowPath`: its declaration
+      // goes in front of the cut when the cut reads it.
+      const styleN = (/(?<![\w$.])var ([\w$]+)=\{arrowColor:/.exec(dpChunk) || [])[1];
+      const styleRead = !!styleN && new RegExp("(?<![\\w$.])" + esc(styleN) + "\\.").test(slice);
+      const styleDecl = styleRead ? objDecl(dpChunk, styleN) : "";
+      if (styleRead) check(`drawn-pointer style object ${styleN} cut from the bundle`, /^var [\w$]+=\{arrowColor:[\s\S]*arrowPath:[\s\S]*\};$/.test(styleDecl), true);
       const name = (re) => (re.exec(slice) || [])[1];
       const clampN = name(/Math\.round\(([\w$]+)\([\w$]+\.baseMs\+/);
       const elbowN = name(/\{elbow:[\w$]+\}=([\w$]+)/);
-      const electronN = (/let [\w$]+=([\w$]+)\.screen\.getCursorScreenPoint\(\)/.exec(slice) || [])[1];
+      const electronN = (/([\w$]+)\.screen\.getCursorScreenPoint\(\)/.exec(slice) || [])[1];
       const motionN = name(/let [\w$]+=(?:[\w$]+&&)?!([\w$]+)\(\)&&/);
       const logN = name(/([\w$]+)\.warn\(["`]\[cu-glow\] drawing/);
       const nativeN = name(/try\{[\w$]+=([\w$]+)\(\)\?\.cuSetSystemPointerHidden/);
       const wrapSrc = fnSource(slice, wrapName) || "";
       const stateN = (/let [\w$]+=([\w$]+);try/.exec(wrapSrc) || [])[1];
-      const activateN = stateN && (new RegExp("function ([\\w$]+)\\(([\\w$]+),([\\w$]+)(?:,[\\w$]+)?\\)\\{" + esc(stateN) + "=\\2,(?:[\\w$]+=[\\w$]+,)?[\\w$]+\\(\\3\\)\\}").exec(slice) || [])[1];
+      const activateN = stateN && (new RegExp("function ([\\w$]+)\\(([\\w$]+),([\\w$]+)(?:,[\\w$]+){0,2}\\)\\{" + esc(stateN) + "=\\2,(?:[\\w$]+=[\\w$]+,)?(?:[\\w$]+!==[\\w$]+&&\\([\\s\\S]{0,120}?\\),)?[\\w$]+\\(\\3\\)\\}").exec(slice) || [])[1];
       const elbowSrc = elbowN && new RegExp("(?<![\\w$.])" + esc(elbowN) + "=\\{[^}]*elbow:\\{x:([\\d.]+),y:([\\d.]+)\\}").exec(dpChunk);
       check("module free names derived from the bundle", [elbowN, electronN, motionN, logN, nativeN, stateN, activateN].every(Boolean) && !!elbowSrc, true);
       // Load it; returns the glow show's arrow switch (NQa: the arrow on in a glow window).
@@ -730,7 +791,7 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         delete globalThis.__cdbCuDrawnPointer;
         const clampSrc = clampN && (fnSource(dpChunk, clampN) || fnSource(blob, clampN));
         const clamp = clampN ? new Function(clampSrc + "\nreturn " + clampN + ";")() : null;
-        return new Function("process", clampN || "__cdbNoClamp", elbowN, electronN, motionN, logN, nativeN, slice + "\nreturn " + activateN + ";")(
+        return new Function("process", clampN || "__cdbNoClamp", elbowN, electronN, motionN, logN, nativeN, styleDecl + "\n" + slice + "\nreturn " + activateN + ";")(
           { platform }, clamp, { elbow: { x: +elbowSrc[1], y: +elbowSrc[2] } }, { screen }, () => false, { warn() {}, info() {}, debug() {}, error() {} }, () => null);
       };
       const glowWin = (bounds) => {
@@ -752,7 +813,7 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         }
         return { x: px, y: py };
       };
-      const rig = ({ displays, session = "x11", desktop = "XFCE", target = null, glowBounds, arrow = true, kwin = false, cursor = { x: 10, y: 10 } }) => {
+      const rig = ({ displays, session = "x11", desktop = "XFCE", target = null, glowBounds, arrow = true, presence = true, kwin = false, cursor = { x: 10, y: 10 } }) => {
         let cur = { ...cursor };
         const bridge = (args) => {
           log.push("bridge " + args.join(" "));
@@ -767,7 +828,7 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         const ex = globalThis.__linuxExecutor;
         const activate = loadDp(screen);
         const win = glowWin(glowBounds || displays[0].bounds);
-        if (arrow) activate(win, 0, true);
+        if (arrow) activate(win, 0, presence);
         const d = globalThis.__cdbCuDrawnPointer;
         for (const k of ["glideTo", "jumpTo", "press", "realPointerGoesTo"]) {
           const f = d[k];
@@ -821,6 +882,18 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
         const ring = lastAt(r.win, "cursor-press"), arrowAt = lastAt(r.win, "cursor");
         check("flag on: last press ring at the drag start of the last press (real pointer)", J(ring), J([40, 50]));
         check("flag on: arrow rests on the scroll target", J(arrowAt), J([90, 95]));
+      }
+      // Nobody at the computer (the activation's presence argument false):
+      // upstream's own glideTo jumps and answers 0, so the executor does not
+      // wait. js/cu_wl_glow.js mirrors this on the Wayland rows.
+      {
+        const r = rig({ displays: HOST, glowBounds: HOST[2].bounds, presence: false });
+        await r.ex.moveMouse(100, 200);
+        const t0 = performance.now();
+        const spt = await r.ex.showPointerTravel(300, 400, () => false);
+        check("presence false: showPointerTravel false at once (upstream's glideTo answers 0)", spt === false && performance.now() - t0 < 30, true);
+        check("presence false: the arrow is at the target at once", J(lastAt(r.win, "cursor")), J([300, 400]));
+        check("presence false: no glide tracks animated", r.win.scripts.some((js) => js.includes("cursor-tilt")), false);
       }
       // The drag-with-start press ring sits on the start (the real pointer was moved there first).
       {
@@ -993,12 +1066,25 @@ if (!haveBin || !existsSync(path.join(BUILD_DIR, "index.js"))) {
       // The page as upstream writes it: its constants (colour, scale, the
       // arrow path, the shadow function, the cursor CSS and markup) evaluated
       // from the bundle, then the page template.
-      const startM = /var ([\w$]+)="rgb\(217, 119, 87\)",([\w$]+)=2,/.exec(blob);
+      // v19.39161.1: the scale and the arrow path come from a shared style
+      // object (`X.scale.screen`, `X.arrowPath`) and the shadow function lives
+      // next to the glide planner; the names such a page reads outside its own
+      // run are declared from the bundle in front (each one the page names).
+      const startM = /var ([\w$]+)="rgb\(217, 119, 87\)",([\w$]+)=(?:2|[\w$]+\.scale\.screen),/.exec(blob);
       const endM = arrowTplM;
       let page = "";
       if (startM && endM && pm) {
         const decl = blob.slice(startM.index + 4, endM.index + endM[0].length);
-        try { page = new Function("let " + decl + ";return " + pageTpl.slice(pm[1].length + 1) + ";")(); } catch (e) { page = ""; console.log("    page build failed: " + e.message); }
+        let deps = "";
+        for (let round = 0; round < 8; round++) {
+          try { page = new Function(deps + "let " + decl + ";return " + pageTpl.slice(pm[1].length + 1) + ";")(); break; } catch (e) {
+            page = "";
+            const free = e instanceof ReferenceError && /^([\w$]+) is not defined$/.exec(e.message);
+            const dep = free ? (objDecl(blob, free[1]) || declOf(blob, free[1])) : "";
+            if (!dep) { console.log("    page build failed: " + e.message); break; }
+            deps += dep + "\n";
+          }
+        }
       }
       check("real glow page rebuilt from the bundle", page.includes('id="cursor-ring"') && page.includes('id="badge"'), true);
       if (!chromium || !page) {

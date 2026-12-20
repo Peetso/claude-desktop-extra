@@ -43,7 +43,8 @@ does not exist yet, the picker creates it with a short commented template.
 | <kbd>Esc</kbd> | close |
 
 The **Claude default** card at the top reverts to Claude's own palette: it removes
-the injected CSS from every window and saves an empty `activeTheme`.
+the injected theme CSS from every window and saves an empty `activeTheme` (standalone
+options such as a pinned backdrop, frosted input, or top-level `customCss` still apply).
 
 **Every part of a theme switches instantly** - surfaces, text, accents, borders, status
 colors, the `chatFont` override, any `customCss`, and the **spinner shape**: the loading
@@ -117,6 +118,7 @@ just `activeTheme` to one of these works with **no `themes` block needed**:
 | `catppuccin-macchiato` | Catppuccin **Latte** (light) | Catppuccin **Macchiato** (dark) - mauve accent | cat head (`pulse`) |
 | `catppuccin-frappe` | Catppuccin **Latte** (light) | Catppuccin **Frappe** (dark) - mauve accent | cat head (`pulse`) |
 | `catppuccin-latte` | Catppuccin **Latte** (light) | Catppuccin **Mocha** (dark) | coffee cup (`pulse`) |
+| `ink-seal` | rice-paper white, cinnabar accent | charcoal ink, cinnabar accent | enso (`spin`) |
 | `mario` | sky-blue overworld: pale-blue surfaces, dark-navy text, Mario-red accent | warm-brick underground: brown surfaces, cream text, Mario-red accent + coin-gold/pipe-green status | mushroom (`bounce`) |
 
 Notes:
@@ -138,7 +140,7 @@ Notes:
 Two curated theme collections merge into the built-ins at startup (same resolution rank, each with a custom SVG spinner and dual-mode animated SVG backdrop):
 
 - **Linux (`js/linux_themes.json`, `"category": "linux"`):** 15 minimal distro palettes placed right after **Your themes** (`arch-linux`, `cachyos`, `ubuntu`, `linux-mint`, `fedora`, `debian`, `nixos`, `opensuse`, `pop-os`, `manjaro`, `endeavouros`, `kali-linux`, `gentoo`, `zorin-os`, `linux-from-scratch`), using official distro logo spinners and quiet geometric backdrops.
-- **Gaming (`js/gaming_themes.json`, `"category": "gaming"`):** 12 gaming palettes plus `mario` (13 total) in the **Gaming** section:
+- **Gaming (`js/gaming_themes.json`, `"category": "gaming"`):** 13 gaming palettes plus `mario` (14 total) in the **Gaming** section:
 
 | `activeTheme` | Light identity | Dark identity | Spinner |
 |---------------|----------------|---------------|---------|
@@ -154,6 +156,7 @@ Two curated theme collections merge into the built-ins at startup (same resoluti
 | `gta-iv` | overcast Broker steel, warm amber | HD noir charcoal, Rockstar gold bevel | Rockstar NYC gold badge (`flip`) |
 | `gta-v` | Los Santos warm daylight, emerald banknote | twilight harbor, banknote green & sky | Vinewood banknote V crest (`flip`) |
 | `gta-vi` | Leonida golden-hour peach and blush, magenta accent | Vice City plum night, coral-pink and indigo sunset gradient | sunset-gradient VI block logo with sticker gleam (`flip`) |
+| `ark-hangar` | Rhodes Island light-grey terminal, cyan-blue accent | charcoal hangar, cyan-blue accent & hazard stripe | diamond (`spin`) |
 
 Multi-color spinners (`playstation`, `dragonball`, `warcraft`, `gta-i..vi`, `cachyos`, `nixos`, `pop-os`, `endeavouros`, and `linux-from-scratch`) keep characteristic palette fills checked against both variants' surfaces; single-color logos follow the theme accent.
 
@@ -161,7 +164,7 @@ A theme of your own can join either section by setting `"category": "linux"` or 
 
 ## Scene & Community palettes
 
-Twenty **Scenes** palettes (`js/scene_themes.json`) bundle Anthropic's upstream animated backdrops (`honu-lagoon`, `koi-mosaic`, `halftone-dawn`, `halftone-dusk`, `plotter-tide`, `plotter-tide-night`, `dither-dunes`, `dither-dunes-night`, `paper-garden`, `paper-garden-kraft`, `night-reef`, `snow-pines`, `braille-stars`, `teletext-clouds`, `vector-range`, `departure-board`, `blueprint`, `deep-water`, `aurora`, `ember`), each with its own bespoke centered monochrome spinner glyph.
+Twenty-one **Scenes** palettes (`js/scene_themes.json`) bundle Anthropic's upstream animated backdrops plus `neon-rain` (`honu-lagoon`, `koi-mosaic`, `halftone-dawn`, `halftone-dusk`, `plotter-tide`, `plotter-tide-night`, `dither-dunes`, `dither-dunes-night`, `paper-garden`, `paper-garden-kraft`, `night-reef`, `snow-pines`, `braille-stars`, `teletext-clouds`, `vector-range`, `departure-board`, `blueprint`, `deep-water`, `aurora`, `ember`, `neon-rain`), each with its own bespoke centered monochrome spinner glyph.
 
 Alongside them and the built-ins, the patch bundles **84 community palettes** converted from
 the [noctalia community-palettes](https://github.com/noctalia-dev/community-palettes)
@@ -181,7 +184,7 @@ slugs, because families share a shape on purpose. The glyphs are curated in
 `scripts/community-spinners.json` and merged into the palettes by
 `scripts/generate-community-themes.mjs`, so refreshing the collection stays one command.
 
-A visual catalog of 118 generated palette swatches (84 community + 7 built-ins + 15 Linux + 12 Gaming; 138 bundled themes total with the 20 Scenes palettes) is in [PALETTES.md](PALETTES.md).
+A visual catalog of 120 generated palette swatches (84 community + 8 built-ins + 15 Linux + 13 Gaming; 141 bundled themes total with the 21 Scenes palettes) is in [PALETTES.md](PALETTES.md).
 
 Resolution order is **your themes > built-ins > community palettes**, so defining a
 theme under `themes` with the same slug as a community palette overrides it rather
@@ -495,14 +498,25 @@ fc-list : family | grep -i "fira"    # search for a specific font
 
 ## Custom CSS (raw rules)
 
-`customCss` lets a theme inject raw CSS rules (beyond `--` variables) into the windows
+`customCss` lets you inject raw CSS rules (beyond `--` variables) into the windows
 the theme system styles. It accepts a single string or an array of strings (arrays are
-joined with newlines), at the **top level** (applies under whatever theme is active)
-and/or **inside a theme object** (applies only when that theme is active). Both are
-injected **after** the variable declarations and the built-in element overrides;
-per-theme `customCss` is appended after the global one, so it wins.
+joined with newlines), at the **top level** (applies under whatever theme is active, and
+also **standalone when no theme is active** - `"activeTheme": ""` or omitted - without
+injecting theme variable or element overrides) and/or **inside a theme object** (applies
+only when that theme is active). When a theme is active, both are injected **after** the
+variable declarations and the built-in element overrides; per-theme `customCss` is appended
+after the global one, so it wins.
 
 ```jsonc
+// Example 1: standalone customCss with Claude's stock look (no active theme)
+{
+  "activeTheme": "",
+  "customCss": ".epitaxy-root .epitaxy-summary-card-control-text { display: none !important; }"
+}
+```
+
+```jsonc
+// Example 2: global + per-theme customCss alongside an active theme
 {
   "activeTheme": "nord",
   "customCss": ".some-renderer-element{ /* raw rule */ }",

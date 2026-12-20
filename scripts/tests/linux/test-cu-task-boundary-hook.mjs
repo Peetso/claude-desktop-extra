@@ -106,9 +106,9 @@ const SPLIT_RE = /\n\/\*__CDB_SPLIT__([^*\n]+?)__\*\/\n/;
 const ACQUIRE_RE = /return this\.exclusiveHolder=([\w$]+),(?:this\.[\w$]+\+\+,)*/;
 const LOCK_HELD_TRUE_RE = /__setLockHeld\?\.\(!0,([\w$]+)\)\.catch\?\.\(/g;
 const ACCESSOR_RE =
-  /async function ([\w$]+)\(\)\{([^{}]{0,400})return\{resolve:([\w$]+)\.resolveRemoteChromeSessionMode,refresh:\3\.refreshRemoteChromeSessionMode\}\}/g;
+  /(?:async function ([\w$]+)\(\)|([\w$]+)\(\(?async\(\)=>)\{([^{}]{0,400})return\{resolve:([\w$]+)\.resolveRemoteChromeSessionMode,refresh:\4\.refreshRemoteChromeSessionMode\}\}\)?/g;
 const ACCESSOR_PATCHED_RE =
-  /async function ([\w$]+)\(\)\{[^{}]{0,400}return\{resolve:([\w$]+)\.resolveRemoteChromeSessionMode,refresh:\2\.refreshRemoteChromeSessionMode\}\}(process\.platform==="linux"&&\(globalThis\.__cdbRemoteSessionMode=([\w$]+)\);)/g;
+  /(?:async function ([\w$]+)\(\)\{[^{}]{0,400}return\{resolve:([\w$]+)\.resolveRemoteChromeSessionMode,refresh:\2\.refreshRemoteChromeSessionMode\}\}(process\.platform==="linux"&&\(globalThis\.__cdbRemoteSessionMode=([\w$]+)\);)|([\w$]+)\((\(f=>\(process\.platform==="linux"&&\(globalThis\.__cdbRemoteSessionMode=f\),f\)\)\(\(?async\(\)=>\{[^{}]{0,400}return\{resolve:([\w$]+)\.resolveRemoteChromeSessionMode,refresh:\7\.refreshRemoteChromeSessionMode\}\}\)?\))\))/g;
 // 4.4212.0: u=o.status==="archived"||o.status==="failed"||o.worker_status==="idle"||
 //   o.worker_status==="running"&&o.connection_status==="disconnected"
 const ENDED_RE =
@@ -416,8 +416,8 @@ if (patchMissing || !existsSync(stub)) {
     check("pristine: no __setLockHeld yet", count(blob, "__setLockHeld"), 0);
     const accessors = [...blob.matchAll(ACCESSOR_RE)];
     check("pristine accessor (resolve/refresh pair) present once", accessors.length, 1);
-    const accName = accessors[0]?.[1];
-    check("pristine accessor body require()s the session module", /require\(/.test(accessors[0]?.[2] || ""), true);
+    const accName = accessors[0]?.[1] || accessors[0]?.[2];
+    check("pristine accessor body require()s the session module", /require\(/.test(accessors[0]?.[3] || ""), true);
     check("pristine: no __cdbRemoteSessionMode yet", count(blob, "__cdbRemoteSessionMode"), 0);
     const statusIdx = pristine.bodies.findIndex((b) => /refreshRemoteChromeSessionMode:\(\)=>[\w$]+/.test(b));
     check("chunk exporting refreshRemoteChromeSessionMode found", statusIdx >= 0, true);
@@ -436,7 +436,7 @@ if (patchMissing || !existsSync(stub)) {
     check("transient result {ok:!1,transient:!0} present", count(statusPart, "{ok:!1,transient:!0}") >= 1, true);
     check("notFound result {ok:!1,notFound:!0} present", count(statusPart, "{ok:!1,notFound:!0}") >= 1, true);
     console.log(
-      `  (accessor ${accName} in ${pristine.names[pristine.bodies.findIndex((b) => b.includes("refresh:" + (accessors[0]?.[3] || "\u0000") + ".refreshRemoteChromeSessionMode}}"))]}, status check in ${pristine.names[statusIdx]}, ended = ${endedVar})`
+      `  (accessor ${accName} in ${pristine.names[pristine.bodies.findIndex((b) => b.includes("refresh:" + (accessors[0]?.[4] || "\u0000") + ".refreshRemoteChromeSessionMode}}"))]}, status check in ${pristine.names[statusIdx]}, ended = ${endedVar})`
     );
 
     // Patch log.
@@ -465,8 +465,9 @@ if (patchMissing || !existsSync(stub)) {
     check("globalThis.__cdbRemoteSessionMode= present once", count(patched, "globalThis.__cdbRemoteSessionMode="), 1);
     const exposed = [...patched.matchAll(ACCESSOR_PATCHED_RE)];
     check("assignment sits right after the accessor", exposed.length, 1);
-    check("assigned name is the accessor itself", exposed[0]?.[4], accName);
-    check("accessor named in the assignment is the declared one", exposed[0]?.[1], accName);
+    const isRegShape = !!exposed[0]?.[5];
+    check("assigned name is the accessor itself", isRegShape ? exposed[0]?.[5] : exposed[0]?.[4], accName);
+    check("accessor named in the assignment is the declared one", isRegShape ? exposed[0]?.[5] : exposed[0]?.[1], accName);
     const accIdx = after.bodies.findIndex((b) => b.includes("globalThis.__cdbRemoteSessionMode="));
     if (accIdx >= 0 && accIdx !== pIdx) {
       const f = join(scratch, after.names[accIdx]);
@@ -483,6 +484,7 @@ if (patchMissing || !existsSync(stub)) {
       check("accessor chunk located (node --check'ed in [3])", accIdx >= 0, true);
     }
     // The injected statement: assigns on Linux only.
+    const inject4f = exposed[0]?.[6] || exposed[0]?.[3];
     if (exposed[0]) {
       for (const [platform, want] of [
         ["linux", "function"],
@@ -491,7 +493,11 @@ if (patchMissing || !existsSync(stub)) {
       ]) {
         const ctx = { process: { platform } };
         vm.createContext(ctx);
-        vm.runInContext(`async function ${accName}(){return 1}` + exposed[0][3], ctx);
+        if (isRegShape) {
+          vm.runInContext(`let res;function ${accName}(fn){res=fn}` + exposed[0][5] + "(" + inject4f + ")", ctx);
+        } else {
+          vm.runInContext(`async function ${accName}(){return 1}` + inject4f, ctx);
+        }
         check(`${platform}: __cdbRemoteSessionMode is ${want}`, typeof ctx.__cdbRemoteSessionMode, want);
       }
     }
@@ -499,7 +505,10 @@ if (patchMissing || !existsSync(stub)) {
     // Idempotency is a positive end state: the second run above saw 4f's marker;
     // a bundle that has everything but 4f's injection is refused, not re-patched.
     const missing4f = join(scratch, "missing_4f.js");
-    writeFileSync(missing4f, exposed[0] ? patched.replace(exposed[0][3], "") : patched);
+    const stripped4f = isRegShape
+      ? patched.replace(inject4f, inject4f.replace(/^\(f=>\(process\.platform==="linux"&&\(globalThis\.__cdbRemoteSessionMode=f\),f\)\)\(([\s\S]*)\)$/, "$1"))
+      : patched.replace(inject4f, "");
+    writeFileSync(missing4f, exposed[0] ? stripped4f : patched);
     const r3 = spawnSync(PATCH_BIN, [missing4f], { encoding: "utf8" });
     const out3 = String(r3.stdout || "") + String(r3.stderr || "");
     check("bundle without 4f's injection: patch exits non-zero", r3.status !== 0, true);
@@ -556,7 +565,7 @@ if (patchMissing || !existsSync(stub)) {
     // knows windows upstream's executor hid, so KWin capture exclusions stayed.
     console.log("\n[7] 4h routes upstream's turn-end unhide to the Linux executor");
     const UNHIDE_RE =
-      /async function ([\w$]+)\(([\w$]+)\)\{if\(\2\.length!==0\)\{if\(process\.platform===(["`])win32\3\)\{(?=[^;]{0,300}unhideComputerUseAppsWin32)(?:[^{}]|\{[^{}]{0,120}\}){1,600}?\}if\(process\.platform===\3linux\3\)\{let\{unhideComputerUseAppsLinux:([\w$]+)\}=[^{}]{0,300}await \4\(\2\);return\}/g;
+      /async function ([\w$]+)\(([\w$]+)\)\{if\(\2\.length!==0\)\{if\(process\.platform===(["`])win32\3\)\{(?:(?!\}if\(process\.platform===)[\s\S])*?unhideComputerUseAppsWin32(?:(?!\}if\(process\.platform===)[\s\S])*?return\}if\(process\.platform===\3linux\3\)\{let\{unhideComputerUseAppsLinux:([\w$]+)\}=[^{}]{0,300}await \4\(\2\);return\}/g;
     const ROUTE = 'if(typeof globalThis.__linuxExecutor?.__unhideApps==="function"){await globalThis.__linuxExecutor.__unhideApps(';
     const unhidePristine = [...blob.matchAll(UNHIDE_RE)];
     check("pristine unhide function present once", unhidePristine.length, 1);
@@ -640,6 +649,9 @@ if (patchMissing || !existsSync(stub)) {
         // v6.28899.2 wraps the win32 arm's promise in a helper (`await qQt(Promise.resolve()...)`).
         const winWrap = /await ([\w$]+)\(Promise\.resolve\(\)/.exec(fnSrc)?.[1];
         if (winWrap) ctx[winWrap] = async (p) => await p;
+        // v19.9903.0 checks `if(vT()){...}` before loading the win32 helper.
+        const winGuard = /if\(process\.platform===["`]win32["`]\)\{if\(([\w$]+)\(\)\)/.exec(fnSrc)?.[1];
+        if (winGuard) ctx[winGuard] = () => false;
         if (executor) ctx.__linuxExecutor = executor(calls);
         vm.createContext(ctx);
         let error = null;
@@ -678,8 +690,54 @@ if (patchMissing || !existsSync(stub)) {
     // The settings getter (`.e9(` in 4.4212.0, `.drt(` in 4.16336.0) is a
     // cross-chunk export name that changes every release.
     const callerRe = /\.[\w$]+\((["`])chicagoAutoUnhide\1\)(?:&&|\?)[\w$]+\.([\w$]+)\(/g;
-    const callerExports = new Set([...blob.matchAll(callerRe)].map((m) => m[2]));
-    check("turn-end callers (gated on chicagoAutoUnhide) found", [...blob.matchAll(callerRe)].length >= 3, true);
+    const gated = [...blob.matchAll(callerRe)];
+    const callerExports = new Set(gated.map((m) => m[2]));
+    // Up to v19.9903.1 every turn end called it inline: local Cowork's turn
+    // result and leavingRunning, the Code tab's turn-end helper, the remote
+    // tools path (4 gated sites). v19.28495.1 folds local Cowork's two into the
+    // Code tab's helper, now shared and exported
+    // (`function lt(e){let n=e.cuHiddenDuringTurn;e.cuHiddenDuringTurn=void 0,e.cuHiddenPendingNote=void 0,
+    // n&&n.size>0&&t.vdn("chicagoAutoUnhide")&&t.Cw([...n])...}`, exports.ot): 2 gated sites, that
+    // helper and the remote tools' (`...hiddenDuringTurn.clear(),t.vdn("chicagoAutoUnhide")&&t.Cw(e)...unhide failed (will retry)`).
+    // Then the helper must be called from every turn end that unhid before:
+    // the Code tab's releaseTurnScopedState helper (`function qje(e){...,X.ot(e)}`),
+    // local Cowork's turn result (`this.tokenObserver.onResult(e),U.ot(n),gc(n,this.delegate)`) and
+    // local Cowork's lifecycle transition leaving running for idle / stopping / archived
+    // (`let o=r==="idle"||r==="stopping"||r==="archived"...if(o&&(gc(n,this,...),...,U.ot(n)`).
+    let turnEnds = gated.length >= 3 ? "inline, " + gated.length + " sites" : null;
+    if (!turnEnds && gated.length === 2) {
+      const HELPER_RE = /function ([\w$]+)\(([\w$]+)\)\{let ([\w$]+)=\2\.cuHiddenDuringTurn;\2\.cuHiddenDuringTurn=void 0,\2\.cuHiddenPendingNote=void 0,\3&&\3\.size>0&&[\w$]+\.[\w$]+\((["`])chicagoAutoUnhide\4\)&&[\w$]+\.[\w$]+\(\[\.\.\.\3\]\)/;
+      const hIdx = pristine.bodies.findIndex((b) => HELPER_RE.test(b));
+      const hm = hIdx >= 0 ? HELPER_RE.exec(pristine.bodies[hIdx]) : null;
+      const hBody = hIdx >= 0 ? pristine.bodies[hIdx] : "";
+      const hKey = hm && (new RegExp("(?:^|[^\\w$.])exports\\.([\\w$]+)=" + esc(hm[1]) + "(?=[,;\\s}]|$)").exec(hBody) ||
+        new RegExp("Object\\.defineProperty\\(exports,([\"`])([\\w$]+)\\1,\\{enumerable:!0,get:function\\(\\)\\{return " + esc(hm[1]) + "\\}\\}\\)").exec(hBody) || []).slice(-1)[0];
+      const hAt = hm ? blob.indexOf(hm[0]) : -1;
+      const inHelper = (m) => hAt >= 0 && m.index > hAt && m.index < hAt + hm[0].length;
+      const remote = hAt >= 0 && gated.filter((m) => inHelper(m)).length === 1 ? gated.find((m) => !inHelper(m)) : null;
+      const remoteOk = !!remote && /hiddenDuringTurn\.clear\(\),[\w$]+$/.test(blob.slice(remote.index - 80, remote.index)) && /unhide failed \(will retry\)/.test(blob.slice(remote.index, remote.index + 300));
+      check("v19.28495.1 shape: one shared turn-end helper behind chicagoAutoUnhide, exported", !!hm && !!hKey, true);
+      check("  the other gated site is the remote tools' unhide (retried on failure)", remoteOk, true);
+      const found = { rts: false, result: false, leaving: false };
+      if (hm && hKey) {
+        pristine.bodies.forEach((b) => {
+          const v = (new RegExp("(?:^|[^\\w$.])([\\w$]+)=require\\([\"`]\\./" + esc(pristine.names[hIdx]) + "[\"`]\\)").exec(b) || [])[1];
+          if (!v) return;
+          const C = esc(v) + "\\." + esc(hKey) + "\\(";
+          const w = /releaseTurnScopedState\(([\w$]+)\)\{([\w$]+)\(\1\)\}/.exec(b);
+          const rtsSrc = w ? (new RegExp("function " + esc(w[2]) + "\\(([\\w$]+)\\)\\{[^{}]*\\}").exec(b) || [""])[0] : (/releaseTurnScopedState\(([\w$]+)\)\{[^{}]*\}/.exec(b) || [""])[0];
+          if (new RegExp(C + "[\\w$]+\\)\\}$").test(rtsSrc)) found.rts = true;
+          if (new RegExp("\\.onResult\\(([\\w$]+)\\)," + C + "([\\w$]+)\\),").test(b)) found.result = true;
+          if (new RegExp("let ([\\w$]+)=([\\w$]+)===[\"`]idle[\"`]\\|\\|\\2===[\"`]stopping[\"`]\\|\\|\\2===[\"`]archived[\"`][,;][\\s\\S]{0,2000}?if\\(\\1&&\\([^;]{0,300}?" + C + "[\\w$]+\\)").test(b)) found.leaving = true;
+        });
+      }
+      check("  called from the Code tab's releaseTurnScopedState helper", found.rts, true);
+      check("  called from local Cowork's turn result", found.result, true);
+      check("  called from local Cowork's transition leaving running (idle / stopping / archived)", found.leaving, true);
+      if (hm && hKey && remoteOk && found.rts && found.result && found.leaving) turnEnds = "shared helper " + hm[1] + " (exports." + hKey + "), 3 turn-end callers + the remote tools";
+    }
+    console.log("  (turn-end unhide: " + (turnEnds || gated.length + " gated sites, shape not recognised") + ")");
+    check("turn-end callers (gated on chicagoAutoUnhide) found", !!turnEnds, true);
     check("they all call one exported function", callerExports.size, 1);
     const exportKey = [...callerExports][0] || "\u0000";
     const exportGetterRe = new RegExp(
@@ -687,7 +745,9 @@ if (patchMissing || !existsSync(stub)) {
     );
     check(`exports.${exportKey} is ${unhideFn}`, exportGetterRe.test(pristine.bodies[uIdx] || ""), true);
     const lockReleaseRe = /releaseTurnScopedState\([\w$]+\)\{[^{}]{0,120}\.release\([\w$]+\.sessionId\)/;
-    check("releaseTurnScopedState releases the CU lock (our 4b.2 hook) before its unhide", lockReleaseRe.test(blob), true);
+    const lockWrapM = /releaseTurnScopedState\(([\w$]+)\)\{([\w$]+)\(\1\)\}/.exec(blob);
+    const lockHelperRe = lockWrapM && new RegExp("function " + esc(lockWrapM[2]) + "\\([\\w$]+\\)\\{[^{}]{0,120}\\.release\\([\\w$]+\\.sessionId\\)");
+    check("releaseTurnScopedState releases the CU lock (our 4b.2 hook) before its unhide", lockReleaseRe.test(blob) || (!!lockHelperRe && lockHelperRe.test(blob)), true);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

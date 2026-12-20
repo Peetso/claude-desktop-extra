@@ -15,11 +15,15 @@
  *      the environment) selects a named profile. "default" or nothing is the
  *      default profile, which is left exactly as the official app runs it.
  *      A named profile sets:
- *        CLAUDE_USER_DATA_DIR = %APPDATA%\Claude-NAME  (read by upstream itself:
- *                               it moves userData and logs there, and skips
+ *        CLAUDE_USER_DATA_DIR = %APPDATA%\Claude-NAME  (set after upstream's
+ *                               own env cleanup, see applyProfile; upstream
+ *                               then moves userData and logs there and skips
  *                               its own 3P / MSIX data-folder switching)
  *        CLAUDE_CONFIG_DIR    = %USERPROFILE%\.claude-NAME (Claude Code CLI)
  *        CLAUDE_PROFILE       = NAME (window title: fix_profile_window_title)
+ *      The name "official" keeps Claude Code's default folder: it is the
+ *      official Claude app's data, shared through %APPDATA%\Claude-official
+ *      (a link made by Install.cmd -ShareOfficialData).
  *      userData is also set here, so nothing that reads it before upstream's
  *      own handler runs sees the default profile's folder.
  *      Electron's single-instance lock is keyed on userData, so each profile
@@ -51,6 +55,7 @@
   var _os = require("os");
 
   var NAME_RE = /^[A-Za-z0-9_-]{1,64}$/;
+  var OFFICIAL = "official";
   var MARKER_PREFIX = "pending-auth-";
   var MARKER_MAX_AGE_MS = 5 * 60 * 1000;
   var AUTH_RE = /(?:^|[/?&#])(?:oauth|sso|auth|login|signin|callback|accounts)(?:[/?&#=]|$)/i;
@@ -99,16 +104,26 @@
     return _path.join(base, "claude-desktop-extra");
   }
 
+  // The folder comes from the validated profile name only. A
+  // CLAUDE_USER_DATA_DIR inherited from the environment is never used: a
+  // packaged build deletes it at startup ("signed builds ignore it"), and the
+  // profile switch keeps that protection. The folder is handed to upstream
+  // through globalThis.__cdbWinProfileDir, which add_windows_profiles.nim
+  // copies into CLAUDE_USER_DATA_DIR right AFTER upstream's own env cleanup,
+  // so upstream's data-folder handler moves userData and logs there.
   function applyProfile(name, why) {
     var dir = _path.join(_app.getPath("appData"), "Claude-" + name);
-    if (!process.env.CLAUDE_USER_DATA_DIR) process.env.CLAUDE_USER_DATA_DIR = dir;
-    else dir = process.env.CLAUDE_USER_DATA_DIR;
+    globalThis.__cdbWinProfileDir = dir;
     try { _app.setPath("userData", dir); } catch (e) {}
     process.env.CLAUDE_PROFILE = name;
-    if (!process.env.CLAUDE_CONFIG_DIR) {
+    // "official" is the official Claude app's own data, reached through the
+    // %APPDATA%\Claude-official link Install.cmd -ShareOfficialData makes, so
+    // Claude Code keeps the official app's folder (%USERPROFILE%\.claude).
+    if (!process.env.CLAUDE_CONFIG_DIR && name !== OFFICIAL) {
       process.env.CLAUDE_CONFIG_DIR = _path.join(_os.homedir(), ".claude-" + name);
     }
-    log("profile '" + name + "' (" + why + "): userData " + dir + ", Claude Code config " + process.env.CLAUDE_CONFIG_DIR);
+    log("profile '" + name + "' (" + why + "): userData " + dir + ", Claude Code config " +
+      (process.env.CLAUDE_CONFIG_DIR || "default (" + _path.join(_os.homedir(), ".claude") + ")"));
   }
 
   // --- 2. route a sign-in callback to the profile that asked for it ----------

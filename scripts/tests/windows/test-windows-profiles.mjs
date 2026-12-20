@@ -64,7 +64,7 @@ function clearMarkers() { rmSync(MARKERS, { recursive: true, force: true }); }
   const r = run([]);
   ok(!("CLAUDE_USER_DATA_DIR" in r.env) && !("CLAUDE_PROFILE" in r.env) && !("CLAUDE_CONFIG_DIR" in r.env),
      "no profile: nothing set, the app runs as Anthropic ships it");
-  ok(r.calls.setPath.length === 0, "no profile: userData untouched");
+  ok(r.calls.setPath.length === 0 && r.g.__cdbWinProfileDir === undefined, "no profile: userData untouched, no folder handed to upstream");
   ok(r.g.__cdbWinProfiles.profile === "default", "no profile: reported as default");
   ok(typeof r.g.__cdbDiag === "function", "__cdbDiag is defined for the other modules");
   const r2 = run(["--profile=default"]);
@@ -79,7 +79,8 @@ for (const [label, argv, env] of [
 ]) {
   const r = run(argv, env);
   const dir = join(APPDATA, "Claude-work");
-  ok(r.env.CLAUDE_USER_DATA_DIR === dir, label + ": CLAUDE_USER_DATA_DIR is %APPDATA%\\Claude-work");
+  ok(r.g.__cdbWinProfileDir === dir && !("CLAUDE_USER_DATA_DIR" in r.env),
+     label + ": the folder %APPDATA%\\Claude-work is handed over in globalThis, not the environment");
   ok(r.paths.userData === dir, label + ": userData is set before upstream's code runs");
   ok(r.env.CLAUDE_PROFILE === "work", label + ": CLAUDE_PROFILE for the window title and child processes");
   ok(r.env.CLAUDE_CONFIG_DIR === join(homedir(), ".claude-work"), label + ": Claude Code gets its own config dir");
@@ -87,8 +88,9 @@ for (const [label, argv, env] of [
 }
 {
   const r = run(["--profile=work"], { CLAUDE_CONFIG_DIR: "D:\\cc", CLAUDE_USER_DATA_DIR: "D:\\ud" });
-  ok(r.env.CLAUDE_CONFIG_DIR === "D:\\cc" && r.env.CLAUDE_USER_DATA_DIR === "D:\\ud" && r.paths.userData === "D:\\ud",
-     "folders the user set themselves are kept");
+  ok(r.env.CLAUDE_CONFIG_DIR === "D:\\cc", "a Claude Code config folder the user set is kept");
+  ok(r.g.__cdbWinProfileDir === join(APPDATA, "Claude-work") && r.paths.userData === join(APPDATA, "Claude-work"),
+     "a CLAUDE_USER_DATA_DIR from the environment is never used (upstream drops it in packaged builds)");
   const logged = join(APPDATA, "Claude-work", "logs", "claude-patches.log");
   const r2 = run(["--profile=work"]);
   r2.g.__cdbDiag("hello");
@@ -97,10 +99,21 @@ for (const [label, argv, env] of [
      "the log lands in the profile's own logs folder, early lines included");
 }
 
+// --- "official": the official app's data, Claude Code's default folder -------
+{
+  const r = run(["--profile=official"]);
+  ok(r.g.__cdbWinProfileDir === join(APPDATA, "Claude-official") && r.paths.userData === join(APPDATA, "Claude-official"),
+     "official: userData is the %APPDATA%\\Claude-official link");
+  ok(!("CLAUDE_CONFIG_DIR" in r.env) && r.env.CLAUDE_PROFILE === "official",
+     "official: Claude Code keeps its default folder (shared with the official app)");
+  const r2 = run(["--profile=official"], { CLAUDE_CONFIG_DIR: "D:\\cc" });
+  ok(r2.env.CLAUDE_CONFIG_DIR === "D:\\cc", "official: a Claude Code folder the user set is kept");
+}
+
 // --- a bad name never falls back to the default account ----------------------
 for (const bad of ["../x", "a b", "x".repeat(65)]) {
   const r = run(["--profile=" + bad]);
-  ok(r.calls.exit[0] === 1 && r.calls.errorBox.length === 1 && !("CLAUDE_USER_DATA_DIR" in r.env),
+  ok(r.calls.exit[0] === 1 && r.calls.errorBox.length === 1 && !("CLAUDE_USER_DATA_DIR" in r.env) && r.g.__cdbWinProfileDir === undefined,
      "invalid name " + JSON.stringify(bad.slice(0, 12)) + ": error box, exit 1, nothing set");
 }
 
@@ -110,7 +123,7 @@ for (const bad of ["../x", "a b", "x".repeat(65)]) {
   const url = "claude://login/callback?code=x";
   marker("work", 30 * 1000);
   const r = run([url]);
-  ok(r.env.CLAUDE_PROFILE === "work" && r.env.CLAUDE_USER_DATA_DIR === join(APPDATA, "Claude-work"),
+  ok(r.env.CLAUDE_PROFILE === "work" && r.g.__cdbWinProfileDir === join(APPDATA, "Claude-work"),
      "a callback with no profile goes to the profile that opened the sign-in page");
   ok(!existsSync(join(MARKERS, "pending-auth-work")), "the marker is consumed");
 
@@ -162,7 +175,7 @@ for (const bad of ["../x", "a b", "x".repeat(65)]) {
 // --- Linux is untouched -------------------------------------------------------
 {
   const r = run(["--profile=work"], {}, "linux");
-  ok(!("CLAUDE_USER_DATA_DIR" in r.env) && r.calls.setPath.length === 0 && !r.g.__cdbWinProfiles,
+  ok(!("CLAUDE_USER_DATA_DIR" in r.env) && r.calls.setPath.length === 0 && !r.g.__cdbWinProfiles && r.g.__cdbWinProfileDir === undefined,
      "linux: the module does nothing (the launcher owns profiles there)");
 }
 

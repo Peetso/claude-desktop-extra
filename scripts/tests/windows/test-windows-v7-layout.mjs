@@ -6,9 +6,12 @@
  *     fork-site shapes: the direct `utilityProcess.fork(` call (Windows 6.28899)
  *     and 7.37095.0's pass-through wrapper, where the generic worker host calls
  *     `Gun(r,[],{serviceName:t,stdio:"pipe",...},n)`;
- *   - scripts/apply_patches.py's staging: a worker is staged with the
- *     content-hashed modules it requires, and the index bundle with
- *     managedConfigSchemas.js when its chunks require it.
+ *   - scripts/apply_patches.py's staging, as upstream has it since
+ *     v18.19841.1 (the Windows overlay no longer changes it): a worker in a
+ *     `*-worker/` folder is staged with every sibling module, the index bundle
+ *     with its own chunks only - managedConfigSchemas.js is a @patch-target of
+ *     its own (add_feature_allow_non_anthropic_models_schemas, which the
+ *     Windows set carries).
  *
  * Runs the compiled patch on small staged bundles. Needs `make` in patches/,
  * and the overlaid sources (scripts/windows/prepare-sources.sh).
@@ -93,8 +96,13 @@ for (const [label, wrapper] of [
   ok(text === first.text, "second run: byte-identical");
 }
 
+// A python that runs: on Windows `python3` can be the Microsoft Store stub.
+const PYTHON = [process.env.PYTHON3, "python3", "python"].filter(Boolean).find((p) =>
+  spawnSync(p, ["-c", "import sys; sys.exit(sys.version_info < (3, 10))"], { encoding: "utf8" }).status === 0);
+
 // 6. apply_patches.py staging (chunk_parts) on a synthetic build directory.
-{
+if (!PYTHON) ok(false, "staging: no python 3.10+ (python3 or python) to run apply_patches.chunk_parts");
+else {
   const dir = mkdtempSync(join(tmpdir(), "cdb-v7-staging-"));
   try {
     const build = join(dir, ".vite/build"), worker = join(build, "file-index-worker"), heavy = join(build, "heavy-work-worker");
@@ -108,21 +116,19 @@ for (const [label, wrapper] of [
     w("managedConfigSchemas.js", "schemas");
     w("index.pre.js", 'require("./index.js");require("./managedConfigSchemas.js");');
     const py = 'import sys,json;sys.path.insert(0,sys.argv[1]);import apply_patches as ap;from pathlib import Path\n' +
-      'b=Path(sys.argv[2]);print(json.dumps({t:[p.name for p in (ap.chunk_parts(b/t) or [])] for t in sys.argv[3:]}))';
+      'b=Path(sys.argv[2]);print(json.dumps({"parts":{t:[p.name for p in (ap.chunk_parts(b/t) or [])] for t in sys.argv[3:]},"win":list(ap.WINDOWS_PATCH_SET)}))';
     const targets = ["file-index-worker/fileIndexWorker.js", "heavy-work-worker/heavyWorkWorker.js", "index.js", "index.pre.js"];
-    const r = spawnSync("python3", ["-I", "-c", py, join(ROOT, "scripts"), build, ...targets], { encoding: "utf8" });
-    const parts = r.status === 0 ? JSON.parse(r.stdout) : {};
+    const r = spawnSync(PYTHON, ["-I", "-c", py, join(ROOT, "scripts"), build, ...targets], { encoding: "utf8" });
+    const out = r.status === 0 ? JSON.parse(r.stdout) : { parts: {}, win: [] }, parts = out.parts;
     ok(r.status === 0, "staging: apply_patches.chunk_parts runs" + (r.status === 0 ? "" : ": " + r.stderr));
-    ok(JSON.stringify(parts[targets[0]]) === JSON.stringify(["fileIndexWorker.js", "rolldown-runtime-CI_2c2Xz.js", "sdk-DUs7ylS-.js"]),
-       "staging: the worker gets its hashed modules, not a named one: " + JSON.stringify(parts[targets[0]]));
-    ok(JSON.stringify(parts[targets[1]]) === "[]", "staging: a worker that requires nothing is staged alone");
-    ok(JSON.stringify(parts[targets[2]]) === JSON.stringify(["index.js", "index.chunk-AAAAAAAA.js", "managedConfigSchemas.js"]),
-       "staging: the index bundle takes managedConfigSchemas.js after its chunks: " + JSON.stringify(parts[targets[2]]));
+    ok(JSON.stringify(parts[targets[0]]) === JSON.stringify(["fileIndexWorker.js", "named.js", "rolldown-runtime-CI_2c2Xz.js", "sdk-DUs7ylS-.js"]),
+       "staging: a worker is staged with every module beside it: " + JSON.stringify(parts[targets[0]]));
+    ok(JSON.stringify(parts[targets[1]]) === "[]", "staging: a worker with nothing beside it is staged alone");
+    ok(JSON.stringify(parts[targets[2]]) === JSON.stringify(["index.js", "index.chunk-AAAAAAAA.js"]),
+       "staging: the index bundle takes its chunks, not managedConfigSchemas.js: " + JSON.stringify(parts[targets[2]]));
     ok(JSON.stringify(parts[targets[3]]) === "[]", "staging: index.pre.js never pulls in index.js or the schemas");
-    w("index.chunk-AAAAAAAA.js", "no schemas here");
-    const r2 = spawnSync("python3", ["-I", "-c", py, join(ROOT, "scripts"), build, "index.js"], { encoding: "utf8" });
-    ok(r2.status === 0 && JSON.stringify(JSON.parse(r2.stdout)["index.js"]) === JSON.stringify(["index.js", "index.chunk-AAAAAAAA.js"]),
-       "staging: managedConfigSchemas.js stays out when no chunk requires it (6.28899 layout)");
+    ok(out.win.includes("add_feature_allow_non_anthropic_models") && out.win.includes("add_feature_allow_non_anthropic_models_schemas"),
+       "staging: the Windows set patches managedConfigSchemas.js itself (the _schemas half next to the index half)");
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 

@@ -14,10 +14,20 @@
     .\Install.cmd -RemoveProfile work   remove that shortcut (its data stays)
     .\Install.cmd -Desktop              also put the shortcut on the desktop
     .\Install.cmd -Uninstall            remove the app and its shortcuts
+    .\Install.cmd -ShareOfficialData    "Claude (Extra)" opens the official
+                                        Microsoft Store Claude app's data
+    .\Install.cmd -SeparateData         "Claude (Extra)" back to its own data
 
   Each profile is a separate Claude with its own sign-in, settings and Claude
   Code configuration (%APPDATA%\Claude-<name>, %USERPROFILE%\.claude-<name>).
   The default profile uses the same folders as the official Claude app.
+
+  The official Claude app from Anthropic's installer (MSIX) keeps its data
+  in %LOCALAPPDATA%\Claude-Data\claude_<id> instead. -ShareOfficialData
+  links %APPDATA%\Claude-official to that folder and points the
+  "Claude (Extra)" shortcut at profile "official", so the Extra shows the
+  same local sessions, projects and scheduled tasks. Only one of the two
+  apps can have the folder open at a time: the second one quits at start.
 
 .LINK
   https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/windows.md
@@ -29,6 +39,8 @@ param(
   [string]$RemoveProfile,
   [switch]$Desktop,
   [switch]$Uninstall,
+  [switch]$ShareOfficialData,
+  [switch]$SeparateData,
   [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Programs\Claude Desktop Extra')
 )
 
@@ -38,6 +50,43 @@ $StartMenuDir = Join-Path ([Environment]::GetFolderPath('Programs')) $AppName
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
 $Exe = Join-Path $InstallDir 'app\claude.exe'
 $NameRe = '^[A-Za-z0-9_-]{1,64}$'
+$OfficialLink = Join-Path $env:APPDATA 'Claude-official'
+
+# The official MSIX app's data folder: %LOCALAPPDATA%\Claude-Data\claude_<id>,
+# <id> being its package family's publisher id (Packages\Claude_<id>).
+function Find-OfficialData {
+  $found = @(Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'Packages') -Directory -Filter 'Claude_*' -ErrorAction SilentlyContinue |
+    ForEach-Object { Join-Path $env:LOCALAPPDATA ('Claude-Data\claude_' + $_.Name.Substring(7)) } |
+    Where-Object { Test-Path (Join-Path $_ 'Local State') })
+  if ($found.Count -ne 1) {
+    throw "Found $($found.Count) data folders of the official Claude app (expected 1 under $env:LOCALAPPDATA\Claude-Data). Start the official app once, then run this again."
+  }
+  $found[0]
+}
+
+# True when the asar's .vite/build/index.pre.js carries the Extra's profile
+# module (every Windows build injects it there). Reads only the asar header
+# and that one file, not the whole archive.
+function Test-ExtraAsar([string]$Asar) {
+  if (-not (Test-Path $Asar)) { return $false }
+  $fs = [System.IO.File]::OpenRead($Asar)
+  try {
+    $br = New-Object System.IO.BinaryReader($fs)
+    [void]$br.ReadUInt32(); $headerSize = $br.ReadUInt32(); [void]$br.ReadUInt32(); $jsonLen = $br.ReadUInt32()
+    $header = [System.Text.Encoding]::UTF8.GetString($br.ReadBytes([int]$jsonLen)) | ConvertFrom-Json
+    $entry = $header.files.'.vite'.files.build.files.'index.pre.js'
+    if (-not $entry -or $entry.unpacked) { return $false }
+    [void]$fs.Seek(8 + [int64]$headerSize + [int64]$entry.offset, 'Begin')
+    $text = [System.Text.Encoding]::UTF8.GetString($br.ReadBytes([int]$entry.size))
+    return $text.Contains('__cdbWinProfileDir')
+  } catch { return $false } finally { $fs.Dispose() }
+}
+
+# True when %APPDATA%\Claude-official is our link (shared mode is on).
+function Test-SharedMode {
+  $i = Get-Item $OfficialLink -Force -ErrorAction SilentlyContinue
+  $i -and $i.LinkType -eq 'Junction'
+}
 
 function Test-ProfileName([string]$Name) {
   if ($Name -notmatch $NameRe -or $Name -eq 'default') {
@@ -63,8 +112,10 @@ function Get-ShortcutNames([string]$ProfileName) {
 function Add-Shortcuts([string]$ProfileName) {
   New-Item -ItemType Directory -Force -Path $StartMenuDir | Out-Null
   $name = Get-ShortcutNames $ProfileName
-  $arguments = if ($ProfileName) { "--profile=$ProfileName" } else { '' }
-  $desc = if ($ProfileName) { "Claude, profile $ProfileName" } else { 'Claude (claude-desktop-extra build)' }
+  $arguments = if ($ProfileName) { "--profile=$ProfileName" } elseif (Test-SharedMode) { '--profile=official' } else { '' }
+  $desc = if ($ProfileName) { "Claude, profile $ProfileName" }
+    elseif (Test-SharedMode) { 'Claude (claude-desktop-extra build) on the official Claude app data' }
+    else { 'Claude (claude-desktop-extra build)' }
   New-Shortcut (Join-Path $StartMenuDir $name) $arguments $desc
   if ($Desktop) { New-Shortcut (Join-Path $DesktopDir $name) $arguments $desc }
   Write-Host "  Shortcut: Start Menu > $AppName > $($name -replace '\.lnk$','')"
@@ -80,6 +131,8 @@ function Stop-IfRunning {
 
 if ($Uninstall) {
   Stop-IfRunning
+  # The shared-data link goes (link only, never what it points to).
+  if (Test-SharedMode) { (Get-Item $OfficialLink -Force).Delete() }
   if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
   if (Test-Path $StartMenuDir) { Remove-Item -Recurse -Force $StartMenuDir }
   Get-ChildItem -Path $DesktopDir -Filter 'Claude (*).lnk' -ErrorAction SilentlyContinue | ForEach-Object {
@@ -103,6 +156,22 @@ if ($RemoveProfile) {
 }
 
 if ($ProfileName) { Test-ProfileName $ProfileName }
+if ($ShareOfficialData -and $SeparateData) { throw '-ShareOfficialData and -SeparateData exclude each other.' }
+
+if ($ShareOfficialData) {
+  $target = Find-OfficialData
+  $item = Get-Item $OfficialLink -Force -ErrorAction SilentlyContinue
+  if ($item -and -not ($item.LinkType -eq 'Junction' -and @($item.Target) -contains $target)) {
+    throw "$OfficialLink already exists and is not a link to $target; it was left alone."
+  }
+  if (-not $item) { New-Item -ItemType Junction -Path $OfficialLink -Target $target | Out-Null }
+  Write-Host "  Linked $OfficialLink -> $target"
+}
+if ($SeparateData -and (Test-SharedMode)) {
+  # Removes the link only; the official app's data is not touched.
+  (Get-Item $OfficialLink -Force).Delete()
+  Write-Host "  Removed the link $OfficialLink (the official app's data is untouched)"
+}
 
 # Install or update the app when this script sits next to app.zip (the
 # release download) or an app\ folder (an unpacked one).
@@ -137,6 +206,13 @@ if ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe'))) {
     Copy-Item -Recurse -Force $SourceDir $staging
   }
   if (-not (Test-Path (Join-Path $staging 'claude.exe'))) { throw "claude.exe missing after unpacking to $staging" }
+  # Refuse a package whose app.asar is Anthropic's unpatched one: it starts,
+  # but as the plain app (no Extra settings, profiles ignored), and it would
+  # replace a working install.
+  if (-not (Test-ExtraAsar (Join-Path $staging 'resources\app.asar'))) {
+    Remove-Item -Recurse -Force $staging
+    throw "This package's resources\app.asar has no Extra code (it is Anthropic's unpatched app). Nothing was changed; use a release zip from github.com/stratosjl/claude-desktop-extra or rebuild it."
+  }
   if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
   Rename-Item $staging 'app'
   foreach ($f in @('VERSION.txt', 'README-Windows.txt', 'Install-ClaudeExtra.ps1', 'Install.cmd')) {
@@ -149,6 +225,10 @@ if ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe'))) {
 }
 
 if ($ProfileName) { Add-Shortcuts $ProfileName }
+if (($ShareOfficialData -or $SeparateData) -and -not ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe')))) { Add-Shortcuts '' }
+if (Test-SharedMode) {
+  Write-Host '  "Claude (Extra)" opens the official Claude app''s data: quit one of the two apps before starting the other.'
+}
 
 Write-Host ''
 Write-Host 'Done. Start Claude from the Start Menu.'
