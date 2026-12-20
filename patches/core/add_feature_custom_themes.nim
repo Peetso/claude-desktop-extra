@@ -624,8 +624,12 @@ return ""
 function __cdb_buildBackdropOnlyCss(cfg){
 var bd=__cdb_resolveBackdrop(cfg,null);
 var composerCss=__cdb_chatComposerCss(cfg);
-if(!bd.spec&&!composerCss)return null;
-return {css:(bd.spec?__cdb_backdropCss():"")+composerCss,font:false,spinnerJson:"null",backdropJson:bd.json,backdrop:bd.override,effectiveBackdrop:bd.effective,overlay:null,chrome:null};
+var extra=__cdb_toCss(cfg&&cfg.customCss);
+if(!extra.trim())extra="";
+if(!bd.spec&&!composerCss&&!extra)return null;
+var css=(bd.spec?__cdb_backdropCss():"")+composerCss;
+if(extra){css+=(css?"\n":"")+extra;__cdb_log("customCss appended ("+extra.length+" chars)")}
+return {css:css,font:false,spinnerJson:"null",backdropJson:bd.json,backdrop:bd.override,effectiveBackdrop:bd.effective,overlay:null,chrome:null};
 }
 function __cdb_buildCss(cfg,theme,name){
 theme=__cdb_effective(cfg,theme,name);
@@ -1151,6 +1155,8 @@ function __cdb_themable(url){
 try{
 var u=new URL(url);
 if(u.protocol==="file:")return u.pathname.indexOf("/app.asar/.vite/renderer/")>=0;
+// Upstream's bundle scheme (root: .vite/renderer), the only one it loads its pages from since v19.39161.1.
+if(u.protocol==="claude-ui:")return u.host==="bundle";
 return __cdb_themeOrigins.indexOf(__cdb_originOf(u))>=0;
 }catch(e){return false}
 }

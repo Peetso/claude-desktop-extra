@@ -875,6 +875,12 @@
       label: "AWS config directory" },
     { key: "inferenceBedrockServiceTier", kind: "enum", group: "connection", scope: "3p", only: "bedrock",
       label: "Bedrock service tier", options: ["flex", "priority"] },
+    { key: "inferenceBedrockWebSearchEnabled", kind: "bool", group: "connection", scope: "3p", only: "bedrock", dflt: false,
+      label: "Web search through Amazon Bedrock",
+      note: "Lets Claude search the web through the Bedrock endpoint (added in v19.28495.1, availableInVersion @next)." },
+    { key: "inferenceBedrockHelperOutput", kind: "enum", group: "connection", scope: "3p", only: "bedrock",
+      label: "Helper script output", options: ["token", "aws-keys"],
+      lock: "public-undocumented (availableInVersion @next, added in v19.28495.1): what the sign-in helper of a self-hosted session host prints, so this page never writes it" },
     { key: "inferenceBedrockSsoStartUrl", kind: "text", group: "connection", scope: "3p", only: "bedrock",
       label: "AWS SSO start URL" },
     { key: "inferenceBedrockSsoRegion", kind: "text", group: "connection", scope: "3p", only: "bedrock",
@@ -1160,9 +1166,15 @@
     { key: "sshHostSandboxUnavailable", kind: "enum", group: "sandbox", scope: "3p",
       label: "When the sandbox cannot start on an SSH host", options: ["warn", "refuse"],
       note: "warn = run the session with a warning, refuse = don't run the session (added in v6.28899.2, availableInVersion @next)." },
+    { key: "codeModeWithSandboxEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow Code Mode where the sandbox is required",
+      note: "Lets people on cloud providers use Code Mode (experimental) where the Code sandbox is required; Claude's scripts then run outside that sandbox. If Claude Code's managed settings require one too, set sandbox.allowCodeMode there (added in v19.39161.1, availableInVersion @next)." },
     { key: "disableSshSavedPasswords", kind: "bool", group: "sandbox", scope: "3p",
       label: "Disable saved SSH passwords",
       note: "Users cannot save SSH passwords in the app (added in v6.28899.2, available since 6.6395.0)." },
+    { key: "disableSshTerminalPersistence", kind: "bool", group: "sandbox", scope: "3p",
+      label: "Disable terminals that survive a dropped SSH connection",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) and hidden in upstream's own setup window, so this page never writes it" },
     { key: "disableRemotePreviewScripts", kind: "bool", group: "sandbox", scope: "3p",
       label: "Disable scripts in SSH and WSL file previews", note: "Added in v6.28899.2, available since 6.6395.0." },
     { key: "remoteComponentsBaseUrl", kind: "text", group: "sandbox", scope: "3p",
@@ -1219,6 +1231,9 @@
     { key: "artifactsClaudeEnabled", kind: "bool", group: "sandbox", scope: "3p",
       label: "Reserved setting 6 (Claude Docs/Slides/Designs editors: calls to Claude)",
       lock: "upstream titles it \"Reserved setting 6\" with no wizard group and a one-line description, availableInVersion @next (added in v5.1231.0); it belongs to the Docs, Slides, Designs, Dashboards and Motion editors, whose 3P switches are not documented yet, so this page never writes it" },
+    { key: "artifactsClaudeWebSearchEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow web search in artifacts",
+      lock: "public-undocumented (availableInVersion @next, added in v19.28495.1) for self-hosted sessions, so this page never writes it" },
     { key: "artifactsDesignSystemPlugins", kind: "lines", group: "sandbox", scope: "3p",
       label: "Reserved setting 7 (Claude Docs/Slides/Designs editors: design system plugins)",
       lock: "upstream titles it \"Reserved setting 7\" with no wizard group and a one-line description, availableInVersion @next (added in v5.1231.0); it belongs to the Docs, Slides, Designs, Dashboards and Motion editors, whose 3P switches are not documented yet, so this page never writes it" },
@@ -1285,6 +1300,24 @@
     { key: "voiceModeEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
       label: "Allow voice mode",
       lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+    { key: "duetEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow Claude Duet",
+      lock: "public-undocumented (availableInVersion @next, added in v19.28495.1) for self-hosted sessions, so this page never writes it" },
+    { key: "earlySessionStart", kind: "enum", group: "sandbox", scope: "3p",
+      label: "Start sessions early", options: ["typing", "focus"],
+      lock: "public-undocumented (availableInVersion @next, added in v19.28495.1) for self-hosted sessions, so this page never writes it" },
+    { key: "threadFolderAccessEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow threads to work in local folders and the built-in browser",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) for self-hosted sessions, so this page never writes it" },
+    { key: "artifactsEmbeddedVideosEnabled", kind: "bool", group: "sandbox", scope: "3p",
+      label: "Allow embedded videos in artifacts",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) for self-hosted sessions, so this page never writes it" },
+    { key: "artifactsCertifiedQueriesEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Certified queries",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) for self-hosted sessions, so this page never writes it" },
+    { key: "artifactsCertifiedQueriesPlugin", kind: "text", group: "sandbox", scope: "3p",
+      label: "Certified queries plugin (name@marketplace)",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) for self-hosted sessions, so this page never writes it" },
     { key: "skillScanningAllowedFingerprints", kind: "lines", group: "sandbox", scope: "3p",
       label: "Reserved setting 28 (skill scanning allowed fingerprints)",
       lock: "upstream titles it \"Reserved setting 28\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
@@ -1352,6 +1385,10 @@
     { key: "mcpScheduledTaskApprovalLifetimeDays", kind: "int", group: "connectors", scope: "3p", max: 3650,
       label: "Scheduled-task tool approval lifetime (days)",
       note: "How many days a scheduled task may reuse a lasting MCP-tool approval before it asks again; blank changes nothing. Upstream also accepts 0 to remove the lasting option, which this page cannot write (available since v2.7032.0)." },
+    { key: "mcpScheduledTaskConnectorLimits", kind: "json", group: "connectors", scope: "3p",
+      label: "Scheduled tasks and MCP servers",
+      note: "JSON object of MCP server name to \"full\", \"read-only\" or \"blocked\" for scheduled tasks.",
+      lock: "public-undocumented (availableInVersion @next, added in v19.39161.1) for self-hosted sessions, so this page never writes it" },
     { key: "mcpToolTimeoutSec", kind: "int", group: "connectors", scope: "3p", max: 3600,
       label: "MCP tool call timeout (s)",
       note: "Per-call deadline for every MCP tool call, 60 to 3600; Cowork and Chat default to 180, and setting it introduces a timeout in Code sessions too (available since v1.37937.0)." },
@@ -1485,6 +1522,9 @@
     { key: "organizationAnnouncement", kind: "json", group: "appearance", scope: "3p",
       label: "Organization announcement",
       note: "JSON object { \"title\": up to 80 characters, \"body\": up to 1000 characters, \"placement\": \"inline\" (card on the start screen, default) or \"modal\" (dialog), \"id\": optional, up to 256 characters } that the app draws in its own window (added in v5.1231.0, availableInVersion @next)." },
+    { key: "windowTitleNamesEnabled", kind: "bool", group: "appearance", scope: "1p", dflt: true,
+      label: "Show names in window titles",
+      note: "Off keeps conversation and session names out of window titles (signed-in claude.ai installs only; added in v19.28495.1, availableInVersion @next)." },
     { key: "deploymentLogo", kind: "text", group: "appearance", scope: "3p",
       label: "Deployment logo",
       note: "PNG image as a data:image/png;base64,... URI (at most 32,768 characters) shown beside the Organization announcement (added in v5.11492.0, availableInVersion @next)." },
@@ -1934,13 +1974,43 @@
   }
 
   // A handler marked by __cdbEx_withSender gets the (already checked) event as
-  // its only argument instead of the page's arguments.
+  // its first argument, followed by the page's arguments.
   function __cdbEx_withSender(fn) { fn.__cdbExWithSender = true; return fn; }
+  // True only when the window showing `sender` is known to be hidden or
+  // minimized. A WebContentsView has no BrowserWindow of its own, so fall back
+  // to the window whose view tree holds it; anything unknown is "not hidden".
+  function __cdbEx_senderHidden(sender) {
+    try {
+      var E = _electron;
+      var win = null;
+      if (E.BrowserWindow && typeof E.BrowserWindow.fromWebContents === "function") win = E.BrowserWindow.fromWebContents(sender);
+      if (!win) {
+        var holds = function (v, depth) {
+          if (!v || depth > 8) return false;
+          if (v.webContents === sender) return true;
+          var kids = v.children;
+          if (!kids || typeof kids.length !== "number") return false;
+          for (var i = 0; i < kids.length; i++) if (holds(kids[i], depth + 1)) return true;
+          return false;
+        };
+        var lists = [E.BaseWindow, E.BrowserWindow];
+        for (var l = 0; l < lists.length && !win; l++) {
+          var all = lists[l] && typeof lists[l].getAllWindows === "function" ? lists[l].getAllWindows() : [];
+          for (var w = 0; w < all.length; w++) if (holds(all[w].contentView, 0)) { win = all[w]; break; }
+        }
+      }
+      if (!win || (typeof win.isDestroyed === "function" && win.isDestroyed())) return false;
+      if (typeof win.isVisible === "function" && !win.isVisible()) return true;
+      if (typeof win.isMinimized === "function" && win.isMinimized()) return true;
+    } catch (e) {}
+    return false;
+  }
+
   function __cdbEx_guard(fn) {
     return function (ev) {
       if (!__cdbEx_okSender(ev)) return { ok: false, error: "rejected: unrecognized sender" };
       try {
-        if (fn.__cdbExWithSender === true) return fn(ev);
+        if (fn.__cdbExWithSender === true) return fn.apply(null, arguments);
         return fn.apply(null, Array.prototype.slice.call(arguments, 1));
       } catch (e) {
         return { ok: false, error: (e && e.message) || String(e) };
@@ -4107,6 +4177,60 @@
       if (typeof globalThis.__cdbSidebarSessionsRefresh === "function") globalThis.__cdbSidebarSessionsRefresh();
       return { ok: true, pinned: pinned, path: res.path };
     },
+    // System section in the Code side panel (patches/community/add_feature_system_info.nim).
+    // The set handlers save and ask the main half to re-run the page script in
+    // open windows; sample is the page's poll, answered by that main half.
+    "cdb-system-info:read": function () {
+      var p = __cdbEx_paths();
+      var jsonc = __cdbEx_readFileKey(p.jsonc, "systemInfo");
+      var json = __cdbEx_readFileKey(p.json, "systemInfo");
+      return { ok: true, enabled: (jsonc === undefined ? json : jsonc) === true,
+        lockedByJsonc: jsonc !== undefined ? true : null };
+    },
+    "cdb-system-info:set": function (enabled) {
+      if (typeof enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+      if (__cdbEx_readFileKey(__cdbEx_paths().jsonc, "systemInfo") !== undefined) {
+        return { ok: false, lockedByJsonc: true, error: "systemInfo is set in claude-desktop-extra.jsonc - edit that file to change it" };
+      }
+      var res = __cdbEx_writeCfg(function (cfg) {
+        if (enabled) cfg.systemInfo = true;
+        else delete cfg.systemInfo;
+      });
+      if (!res.ok) return res;
+      if (typeof globalThis.__cdbSystemInfoRefresh === "function") globalThis.__cdbSystemInfoRefresh();
+      return { ok: true, enabled: enabled, path: res.path };
+    },
+    "cdb-system-info:unit-read": function () {
+      var p = __cdbEx_paths();
+      var jsonc = __cdbEx_readFileKey(p.jsonc, "systemInfoTempUnit");
+      var json = __cdbEx_readFileKey(p.json, "systemInfoTempUnit");
+      return { ok: true, unit: (jsonc === undefined ? json : jsonc) === "C" ? "C" : "F",
+        lockedByJsonc: jsonc !== undefined ? true : null };
+    },
+    "cdb-system-info:unit-set": function (unit) {
+      if (unit !== "F" && unit !== "C") return { ok: false, error: "unit must be \"F\" or \"C\"" };
+      if (__cdbEx_readFileKey(__cdbEx_paths().jsonc, "systemInfoTempUnit") !== undefined) {
+        return { ok: false, lockedByJsonc: true, error: "systemInfoTempUnit is set in claude-desktop-extra.jsonc - edit that file to change it" };
+      }
+      var res = __cdbEx_writeCfg(function (cfg) {
+        if (unit === "C") cfg.systemInfoTempUnit = "C";
+        else delete cfg.systemInfoTempUnit;
+      });
+      if (!res.ok) return res;
+      if (typeof globalThis.__cdbSystemInfoRefresh === "function") globalThis.__cdbSystemInfoRefresh();
+      return { ok: true, unit: unit, path: res.path };
+    },
+    "cdb-system-info:sample": __cdbEx_withSender(function (ev, folder) {
+      if (typeof globalThis.__cdbSystemInfoSample !== "function") return { ok: false, error: "System info is not installed" };
+      // Pop-out windows run with backgroundThrottling off, so the page cannot
+      // tell it is minimized or hidden; answer here without sampling. Fails
+      // open (samples) when the window cannot be found.
+      if (__cdbEx_senderHidden(ev && ev.sender)) return { ok: false, error: "window hidden" };
+      // Anything but a plain path string means the home folder (checked again
+      // in js/system_info_main.js); CPU and memory are still answered.
+      var ok = typeof folder === "string" && folder.length <= 4096 && folder.indexOf("\0") < 0;
+      return globalThis.__cdbSystemInfoSample(ok ? folder : "");
+    }),
     "cdb-alert-icons:read": function () {
       var p = __cdbEx_paths();
       var jsonc = __cdbEx_readFileKey(p.jsonc, "githubAlertIcons");
@@ -5047,6 +5171,8 @@
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "GitHub alert callouts are Linux only" }; };
       } else if (ch.indexOf("cdb-sidebar-sessions:") === 0) {
         __cdbEx_handlers[ch] = function () { return { ok: false, error: "the Sessions sidebar row is Linux only" }; };
+      } else if (ch.indexOf("cdb-system-info:") === 0) {
+        __cdbEx_handlers[ch] = function () { return { ok: false, error: "System info in the side panel is Linux only" }; };
       }
     });
   }

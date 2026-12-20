@@ -2,6 +2,45 @@
 
 All notable changes to the claude-desktop-extra packages will be documented in this file.
 
+## 2026-12-18
+
+### Upstream v19.39161.1
+
+- **Patches re-fitted** for the new build: Computer Use (the tool handler takes the tool-use id as a 6th argument, the drawn pointer's glide planner an arrive-by budget, screenshots report their monitor, the tools/list cache key gained a segment) and custom models (Agent SDK 0.3.352 snapshots a query's options before reading them; the model check now reads that snapshot).
+- **Upstream pages load from `claude-ui://bundle` now, always.** Upstream dropped its `uiSchemesLatched` switch: the main window, About and the other bundled pages no longer load from `file://`. The transparent main window, About -> Extra and themes on the bundled pages recognise the new address.
+- **Extra -> Deployment** lists the seven new managed-settings keys: `codeModeWithSandboxEnabled`, `disableSshTerminalPersistence`, `threadFolderAccessEnabled`, `artifactsEmbeddedVideosEnabled`, `artifactsCertifiedQueriesEnabled`, `artifactsCertifiedQueriesPlugin` and `mcpScheduledTaskConnectorLimits`.
+- **GrowthBook catalog** in the `.jsonc` template: 1,783 flags (70 new, 90 gone).
+- **Limited on native Wayland (upstream's choice):** the new tool that lets Claude look at a design or slide deck it made (pictures of its slides or artboards) is not offered there, and the design guidance leaves out the step that uses it. It renders in a hidden window, which native Wayland does not draw; under XWayland and X11 it is offered.
+- **Not on Linux (compiled out upstream):** Computer Use's new "browser at tier full" mode (acting inside the user's own browser, uploading files to a page) is off in the Linux build, and it knows only macOS and Windows browsers.
+
+## 2026-12-17
+
+### Settings dialog, Jira page and theme picker on v19.28495.1 (thanks @dels07, #385)
+
+- **Extra settings pages render inside the dialog again.** claude.ai's Settings dialog is now a CSS grid whose content pane sits in a `display: contents` wrapper that measures 0x0, so Extra took over the header row (with the Close button) instead of the pane: the nav disappeared and upstream's settings showed as a narrow column. A `display: contents` box now counts as the size of what it renders.
+- **The Jira page and the theme picker load again.** Once upstream's `uiSchemesLatched` security latch is set (a GrowthBook gate the app saves in its config), its default-session request filter cancels `file://` pages (`ERR_BLOCKED_BY_CLIENT`). The Jira view stayed blank and transparent over the content area and took its clicks (likely what looked like Settings crashing), and Ctrl+Shift+T opened an empty window. Both pages now load in their own in-memory session that refuses permission requests and downloads (the Jira page's video controls offer no fullscreen or download button; the page's own Download stays). A failed Jira page load is logged and removes the view.
+- **Jira page videos open in the zoom view again.** A video in a description or comment showed the browser's own controls, which took the click, so the zoom view never opened. It now shows a play icon, and a click opens the zoom view, where it plays.
+
+### System info in the side panel (thanks @dels07, #386)
+
+- Added [`add_feature_system_info.nim`](patches/community/add_feature_system_info.nim): a **System** section after **Changes** in a local Code session's side panel shows CPU, memory and disk use as bars. **Show more** adds use per thread, load, CPU temperature (°F by default; °C in the **Temperature unit** row), swap and disk size. It refreshes every 2 s while the window is visible. Settings -> Extra -> Community Features -> Code -> **System info in the side panel** (off by default, applies live); the `.jsonc` keys `systemInfo` and `systemInfoTempUnit` lock it. Guide: [docs/system-info.md](docs/system-info.md).
+- The System section is removed (and stops polling) when upstream unmounts its anchor, no sample is taken for a hidden or minimized window (pop-outs keep the page "visible"), and drag-state classes are no longer copied from the Connectors card; idle cores no longer read 100% when the kernel counts their idle time as iowait.
+
+## 2026-12-16
+
+### Standalone customCss without an active theme (#380)
+
+- **Top-level `customCss` now applies without an active theme.** Setting `customCss` (string or array of strings) in `claude-desktop-extra.jsonc` / `.json` with `"activeTheme": ""` or omitted injects those raw CSS rules across app windows without applying theme token or element overrides, and updates live via `themeWatch` / `--reload-theme` and when reverting to Claude default.
+- **Verified Code tab selector.** Live inspection in the Code tab confirmed `.epitaxy-root .epitaxy-summary-card-control-text { display: none !important; }` hides the "Edited N files" summary card cleanly with no leftover borders or spacing.
+
+### Upstream v19.28495.1
+
+- **Patches re-fitted** for the new build: `fix_dock_bounce` (the attention request now takes a session and can flash a floating window), `fix_native_frame` (the title bar overlay color gained a pop-out tint; both blends stay off in the integrated title bar), `fix_profile_window_title` (upstream locks the title through a wrapper), the session-start always-allow dialog (the permission broker was split into collaborator classes), auto-archive grace, custom models (Agent SDK 0.3.347 env copy) and the built-in MCP browser env (one allowlist copy left in the bundle).
+- **Second Claude window.** The window that the new Window menu and the new-window shortcut open now has upstream's hidden title bar with drawn buttons. With the native title bar or the no-window-controls mode (or a transparent main window) it follows that mode like the pop-outs do.
+- **Removed `fix_focus_follows_mouse_raise`.** Upstream now moves focus into the window's view without activating the window, which is what the patch did for focus-follows-mouse desktops (anthropics/claude-code#75905; read from the code, still to be confirmed on KWin). 37 Linux patches remain.
+- **Extra -> Deployment** lists the six new managed-settings keys: `artifactsClaudeWebSearchEnabled`, `duetEnabled`, `earlySessionStart`, `inferenceBedrockHelperOutput`, `inferenceBedrockWebSearchEnabled` and `windowTitleNamesEnabled`.
+- **Limited on native Wayland (upstream's choice):** claude.ai screen sharing (`copperLarkI`) offers no screen picker there, and the Window menu hides Keep on Top and Bring All to This Display. Computer Use app and screen grants are answered only on this computer under Wayland, not from another device.
+
 ## 2026-12-15
 
 ### Remote Control next to custom models (#379)

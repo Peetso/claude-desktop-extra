@@ -106,7 +106,35 @@ function group(header, items) {
 // them sit a `display: contents` wrapper and a flex column, so a search that only
 // looks at the pane's children finds no scroller and hides the WHOLE pane -
 // header, close button and solid background included.
+//
+// `nested === "grid"` is the v19.28495.1 shape (live capture 2026-12-17): the
+// dialog is a CSS grid, the header row with the close button is its own grid
+// item, and the content pane sits under a `display: contents` wrapper whose box
+// measures 0x0 - so the header row looked like the biggest sibling of the nav.
 function dialog(navInner, nested) {
+  if (nested === "grid" || nested === "deepgrid") {
+    const body = `<div id="panebody" class="panebody">upstream settings sections</div>`;
+    const col = nested === "deepgrid" ? `<div class="wrapcol"><div class="wrapcol">${body}</div></div>` : `<div class="wrapcol">${body}</div>`;
+    return `
+<div role="dialog" tabindex="-1" data-cds="Dialog" class="dialog dialog-grid" aria-labelledby="ttl">
+  <div class="contents">
+    <nav aria-label="Settings" class="navcol grid-nav">
+      <h2 id="ttl" class="sr-only">Settings</h2>
+      <div class="contents">
+        <div class="shrink-0 px-md pt-md"><input type="text" data-settings-search="" role="combobox" placeholder="Search" aria-label="Search settings"></div>
+        <div id="navbox" class="navbox">${navInner}</div>
+      </div>
+    </nav>
+    <div id="toprow" class="grid-top"><div>Settings</div><button type="button" id="close-btn">close</button></div>
+    <div class="contents"><span style="display: none"></span>
+      <div id="pane" class="pane grid-pane">
+        <div class="subhead"></div>
+        <div class="contents">${col}</div>
+      </div>
+    </div>
+  </div>
+</div>`;
+  }
   const paneInner = nested
     ? `<div class="panehead"><button type="button" id="close-btn">close</button></div>
     <div class="subhead"></div>
@@ -1159,7 +1187,7 @@ async function featuresPanel(featuresItem) {
         return !own || n.closest(".cdbx-group") === g;
       }).map(function (n) { return n.textContent; });
     };
-    ok(titlesIn(topGroups[0], true).join("|") === "Sessions in the sidebar|Panel tabs|Files quick open|Diff view modes|Load large sessions in full|Code session instructions|Native dialog with 'Allow always' for starting other sessions|Jira issue tracker",
+    ok(titlesIn(topGroups[0], true).join("|") === "Sessions in the sidebar|System info in the side panel|Temperature unit|Panel tabs|Files quick open|Diff view modes|Load large sessions in full|Code session instructions|Native dialog with 'Allow always' for starting other sessions|Jira issue tracker",
        "Code rows in order, the session dialog before the subgroup: " + titlesIn(topGroups[0], true).join("|"));
     ok(titlesIn(subGroup[0]).join("|") === "Trusted Auto-fix PR authors|Auto-fix notices: ready to merge, comments after merge|Auto-archive delay after a PR merges or closes",
        "Pull requests rows: " + titlesIn(subGroup[0]).join("|"));
@@ -1381,6 +1409,50 @@ async function featuresPanel(featuresItem) {
     const wp3 = document.querySelector(".cdbx-panel");
     ok(!wp3.querySelector(ssSel), "win32 ('Linux only'): Sessions in the sidebar switch hides");
     window.__sidebarSessionsState = undefined;
+  }
+  // System info in the side panel: the switch toggles live; the unit select
+  // starts at Fahrenheit, saves Celsius, rolls back on a failed save, locks
+  // for the .jsonc, and both rows hide on win32 ("Linux only").
+  {
+    const siSel = '.cdbx-switch[aria-label="System info in the side panel"]';
+    const unitSel = 'select[aria-label="Temperature unit"]';
+    let sp = document.querySelector(".cdbx-panel");
+    const si = sp && sp.querySelector(siSel);
+    ok(!!si && si.getAttribute("aria-checked") === "false", "renders the System info switch, off by default");
+    if (si) {
+      si.click();
+      await sleep(40);
+      ok((window.__sysInfoCalls || []).join(",") === "true" && si.getAttribute("aria-checked") === "true", "System info toggles live");
+    }
+    const unit = sp && sp.querySelector(unitSel);
+    ok(!!unit && unit.value === "F" && unit.disabled === false && unit.closest(".cdbx-list") === (si && si.closest(".cdbx-list")),
+       "the Temperature unit select sits in the same card, Fahrenheit by default");
+    if (unit) {
+      unit.value = "C";
+      unit.dispatchEvent(new Event("change"));
+      await sleep(40);
+      ok((window.__sysUnitCalls || []).join(",") === "C" && unit.value === "C" && unit.disabled === false, "choosing Celsius saves it");
+      window.__sysUnitFail = true;
+      unit.value = "F";
+      unit.dispatchEvent(new Event("change"));
+      await sleep(40);
+      ok(unit.value === "C" && unit.disabled === false, "a failed save rolls the select back");
+      window.__sysUnitFail = false;
+    }
+    window.__sysUnitState = { ok: true, unit: "C", lockedByJsonc: true };
+    featuresItem.click();
+    await sleep(150);
+    sp = document.querySelector(".cdbx-panel");
+    const locked = sp.querySelector(unitSel);
+    ok(!!locked && locked.disabled === true && locked.value === "C", "a .jsonc value locks the select");
+    window.__sysUnitState = undefined;
+    window.__sysInfoState = { ok: false, error: "System info in the side panel is Linux only" };
+    featuresItem.click();
+    await sleep(150);
+    sp = document.querySelector(".cdbx-panel");
+    ok(!sp.querySelector(siSel) && !sp.querySelector(unitSel), "win32 ('Linux only'): the switch and the unit select hide");
+    window.__sysInfoState = undefined;
+    window.__sysInfoOn = false;
   }
   // Jira issue tracker: the i beside the token label holds the scope list (hover or focus shows it,
   // a click pins it, Escape or a click outside closes it); Test connection reports one line per feature.
@@ -4377,6 +4449,8 @@ async function assertPanelMounts(item) {
   ok(document.getElementById("pane").style.display !== "none",
      "the content pane itself stays visible, so the close button survives");
   ok(!!document.getElementById("close-btn").offsetParent, "the close button is still rendered");
+  const top = document.getElementById("toprow");
+  if (top) ok(top.style.display !== "none", "the dialog's header row is not taken over");
   ok(panel.parentElement === body.parentElement,
      "our panel is a sibling of the pane's scrolling body");
   ok(document.getElementById("pane").contains(panel),
@@ -4387,9 +4461,10 @@ async function assertPanelMounts(item) {
 }
 
 async function run() {
-  // "<kind>-nested" is the same scenario on the nested pane shape (see dialog()).
-  const nested = /-nested$/.test(window.__fixture);
-  const kind = window.__fixture.replace(/-nested$/, "");
+  // "<kind>-nested" / "<kind>-grid" is the same scenario on the nested or grid
+  // pane shape (see dialog()).
+  const nested = /-(nested|grid|deepgrid)$/.test(window.__fixture);
+  const kind = window.__fixture.replace(/-(nested|grid|deepgrid)$/, "");
   const real = kind.indexOf("real") === 0;
   const items = ourItems();
   const box = navbox();
@@ -4814,6 +4889,10 @@ function html(fixture, name) {
   .panehead { display: flex; flex: 0 0 auto; height: 44px; align-items: center; padding: 0 12px; }
   .subhead { flex: 0 0 auto; height: 12px; }
   .contents { display: contents; }
+  .dialog-grid { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .grid-nav { grid-row-start: 2; min-height: 0; }
+  .grid-top { grid-column: 1 / -1; grid-row-start: 1; display: flex; height: 48px; align-items: center; justify-content: space-between; padding: 0 12px; }
+  .grid-pane { min-height: 0; }
   .wrapcol { position: relative; display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
   .panebody { position: relative; min-height: 0; flex: 1 1 auto; overflow-y: auto; overflow-x: hidden; padding: 8px 24px 20px; }
   .orglink { display: flex; height: 32px; align-items: center; gap: 8px; border-radius: 6px; padding: 0 8px; color: #555; }
@@ -5056,6 +5135,10 @@ window.cdbExtra = {
   githubAlertIconsSet: function (on) { window.__ghIconsCalls = (window.__ghIconsCalls || []).concat([on]); window.__ghIconsOn = on; return Promise.resolve({ ok: true, enabled: on }); },
   sidebarSessionsRead: function () { return Promise.resolve(window.__sidebarSessionsState || { ok: true, enabled: !!window.__sidebarSessionsOn, lockedByJsonc: null }); },
   sidebarSessionsSet: function (on) { window.__sidebarSessionsCalls = (window.__sidebarSessionsCalls || []).concat([on]); window.__sidebarSessionsOn = on; return Promise.resolve({ ok: true, enabled: on }); },
+  systemInfoRead: function () { return Promise.resolve(window.__sysInfoState || { ok: true, enabled: !!window.__sysInfoOn, lockedByJsonc: null }); },
+  systemInfoSet: function (on) { window.__sysInfoCalls = (window.__sysInfoCalls || []).concat([on]); window.__sysInfoOn = on; return Promise.resolve({ ok: true, enabled: on }); },
+  systemInfoUnitRead: function () { return Promise.resolve(window.__sysUnitState || { ok: true, unit: window.__sysUnit || "F", lockedByJsonc: null }); },
+  systemInfoUnitSet: function (u) { window.__sysUnitCalls = (window.__sysUnitCalls || []).concat([u]); if (window.__sysUnitFail) return Promise.resolve({ ok: false, error: "disk full" }); window.__sysUnit = u; return Promise.resolve({ ok: true, unit: u }); },
   themesList: stub({ ok: true, entries: window.__themes, active: "mario",
     configPath: "/home/u/.config/Claude/claude-desktop-extra.jsonc",
     savePath: "/home/u/.config/Claude/claude-desktop-extra.json" }),
@@ -5362,6 +5445,8 @@ const scenarios = [
   ["real-ambiguous", FIXTURE_REAL(false, true)],
   ["real-nested", FIXTURE_REAL(true, false, true)],
   ["real-classonly-nested", FIXTURE_REAL(false, false, true)],
+  ["real-grid", FIXTURE_REAL(true, false, "grid")],
+  ["real-deepgrid", FIXTURE_REAL(true, false, "deepgrid")],
   ["es-testid", FIXTURE_ES(true)],
   ["es-labels", FIXTURE_ES(false)],
   ["no-headers", FIXTURE_NO_HEADERS],

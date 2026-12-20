@@ -64,7 +64,7 @@
 #      is spawned (E then leaves it alone) and before upstream's remote
 #      spawner, which refuses a loopback inference address, sees the env.
 #   E. Route the Agent SDK's own copy of `options.env` inside `query()`
-#      (`I=A?{...A}:{...process.env};I.CLAUDE_CODE_ENTRYPOINT||="sdk-ts",...`)
+#      (`I=A?{...A}:{...process.env}[,x=..];I.CLAUDE_CODE_ENTRYPOINT||="sdk-ts",...`)
 #      through `spawnEnv(copy, options)` of the main module, with query()'s
 #      own options parameter (model, fallbackModel). That copy is made right
 #      before the transport spawns the CLI and is held by the transport alone
@@ -126,7 +126,8 @@
 # LOW for D - a method name, which the minifier keeps; rg 'configureSSHSpawn('.
 # LOW for E - SDK string literals (CLAUDE_CODE_ENTRYPOINT||="sdk-ts",
 # CLAUDE_AGENT_SDK_VERSION||=) next to the copy, exactly once; to find it
-# again: grep -ao '.\{0,60\}CLAUDE_AGENT_SDK_VERSION||=' index*.js.
+# again: grep -ao '.\{0,160\}CLAUDE_AGENT_SDK_VERSION||=' index*.js (since
+# v19.28495.1 / SDK 0.3.347 a flag declarator sits between copy and literal).
 # LOW for F - the set_model control request's literal, exactly once, on the
 # class that keeps `this.transport`; to find it again: rg 'subtype:"set_model"'.
 # LOW for G - a method name and three destructured property names, exactly
@@ -350,23 +351,34 @@ proc sshEndStateCount(s: string): int =
 # E. The Agent SDK's copy of options.env in query(), routed through
 # spawnEnv() together with query()'s options (its first parameter: model,
 # fallbackModel - what the guard checks). Groups of the copy: 0 = the copy,
-# 1 = options.env, 2 = the spread (same name as 1), 3 and 4 = the copy again;
-# the end state adds 5 = the options argument.
+# 1 = options.env, 2 = the spread (same name as 1), 3 = more declarators of
+# the same `let` (may be empty), 4 and 5 = the copy again; the end state adds
+# the options argument as group 3 (the rest shift by one). v19.28495.1 (SDK
+# 0.3.347) declares a flag after the copy in that `let`:
+# `L=k?{...k}:{...process.env},at=k?.CLAUDE_CODE_ENTRYPOINT==="claude-desktop"||..;`
+# - it reads options.env, not the copy, and is kept verbatim.
 const SPAWN_CALL =
   "((globalThis.__cdbCustomModels&&globalThis.__cdbCustomModels.spawnEnv)||function(x){return x})"
 let sdkEnvCopyRe =
-  re2"""([\w$]+)=([\w$]+)\?\{\.\.\.([\w$]+)\}:\{\.\.\.process\.env\};([\w$]+)\.CLAUDE_CODE_ENTRYPOINT\|\|="sdk-ts",([\w$]+)\.CLAUDE_AGENT_SDK_VERSION\|\|="""
+  re2"""([\w$]+)=([\w$]+)\?\{\.\.\.([\w$]+)\}:\{\.\.\.process\.env\}((?:,[\w$]+=[^;{}]*)?);([\w$]+)\.CLAUDE_CODE_ENTRYPOINT\|\|="sdk-ts",([\w$]+)\.CLAUDE_AGENT_SDK_VERSION\|\|="""
 let sdkEnvEndStateRe =
-  re2"""([\w$]+)=\(\(globalThis\.__cdbCustomModels&&globalThis\.__cdbCustomModels\.spawnEnv\)\|\|function\(x\)\{return x\}\)\(([\w$]+)\?\{\.\.\.([\w$]+)\}:\{\.\.\.process\.env\},([\w$]+)\);([\w$]+)\.CLAUDE_CODE_ENTRYPOINT\|\|="sdk-ts",([\w$]+)\.CLAUDE_AGENT_SDK_VERSION\|\|="""
+  re2"""([\w$]+)=\(\(globalThis\.__cdbCustomModels&&globalThis\.__cdbCustomModels\.spawnEnv\)\|\|function\(x\)\{return x\}\)\(([\w$]+)\?\{\.\.\.([\w$]+)\}:\{\.\.\.process\.env\},([\w$]+)\)((?:,[\w$]+=[^;{}]*)?);([\w$]+)\.CLAUDE_CODE_ENTRYPOINT\|\|="sdk-ts",([\w$]+)\.CLAUDE_AGENT_SDK_VERSION\|\|="""
 # query(options, internals): `function q(e,t){let{isSingleUserTurn:..}=t,
 # {systemPrompt:..,...p}=e??{},` - the options parameter, read where the copy
 # is made (no other function in between, the copy's options.env destructured
-# from those options).
+# from those options). v19.39161.1 (SDK 0.3.352) snapshots the options first
+# and reads everything from the snapshot: `let{isSingleUserTurn:..}=t,o=Qv(e),
+# {systemPrompt:..}=o??{},` (Qv copies a plain options object, env included,
+# and returns any other value as is). The snapshot is then "query()'s options":
+# its model, fallbackModel and env are the ones the SDK spawns with.
+# Groups: 0 = options param, 1 = internals param, 2 = internals read,
+# 3/4 = snapshot name and the argument it is taken from (both optional),
+# 5 = what the head destructures.
 let sdkQueryHeadRe =
-  re2"""function [\w$]+\(([\w$]+),([\w$]+)\)\{let\{isSingleUserTurn:[^{}]*\}=([\w$]+),\{systemPrompt:[^{}]*\}=([\w$]+)\?\?\{\},"""
+  re2"""function [\w$]+\(([\w$]+),([\w$]+)\)\{let\{isSingleUserTurn:[^{}]*\}=([\w$]+),(?:([\w$]+)=[\w$]+\(([\w$]+)\),)?\{systemPrompt:[^{}]*\}=([\w$]+)\?\?\{\},"""
 const QUERY_HEAD_MAX = 20000
 
-type EnvSite = tuple[copy, env, opts: string, a, b: int]
+type EnvSite = tuple[copy, env, opts, tail: string, a, b: int]
 
 proc sdkEnvSites(s: string, ended: bool): seq[EnvSite] =
   ## The copy sites whose names agree: the copy's name, options.env, the
@@ -375,21 +387,32 @@ proc sdkEnvSites(s: string, ended: bool): seq[EnvSite] =
     let c = s[m.group(0)]
     let e = s[m.group(1)]
     if ended:
-      if e == s[m.group(2)] and s[m.group(4)] == c and s[m.group(5)] == c:
-        result.add((c, e, s[m.group(3)], m.boundaries.a, m.boundaries.b + 1))
-    elif e == s[m.group(2)] and s[m.group(3)] == c and s[m.group(4)] == c:
-      result.add((c, e, "", m.boundaries.a, m.boundaries.b + 1))
+      if e == s[m.group(2)] and s[m.group(5)] == c and s[m.group(6)] == c:
+        result.add(
+          (c, e, s[m.group(3)], s[m.group(4)], m.boundaries.a, m.boundaries.b + 1)
+        )
+    elif e == s[m.group(2)] and s[m.group(4)] == c and s[m.group(5)] == c:
+      result.add((c, e, "", s[m.group(3)], m.boundaries.a, m.boundaries.b + 1))
 
 proc queryOptionsAt(s, env: string, at: int): string =
-  ## The options parameter of the query() function the copy at `at` sits in,
+  ## The options of the query() function the copy at `at` sits in (its snapshot
+  ## when query() takes one, else its options parameter),
   ## or "" unless exactly one header lies within QUERY_HEAD_MAX before it, no
   ## other function starts in between and options.env comes from there.
   let lo = max(0, at - QUERY_HEAD_MAX)
   let w = s[lo ..< at]
   var found: seq[RegexMatch2]
+  var optsName: seq[string]
   for m in w.findAll(sdkQueryHeadRe):
-    if w[m.group(1)] == w[m.group(2)] and w[m.group(0)] == w[m.group(3)]:
+    if w[m.group(1)] != w[m.group(2)]:
+      continue
+    if m.group(3).a < 0:
+      if w[m.group(0)] == w[m.group(5)]:
+        found.add m
+        optsName.add w[m.group(0)]
+    elif w[m.group(4)] == w[m.group(0)] and w[m.group(5)] == w[m.group(3)]:
       found.add m
+      optsName.add w[m.group(3)]
   if found.len != 1:
     return ""
   let between = w[found[0].boundaries.a .. ^1]
@@ -397,7 +420,7 @@ proc queryOptionsAt(s, env: string, at: int): string =
     return ""
   if not between.contains(re2("[,{]env:" & identRe(env) & "[,}=]")):
     return ""
-  w[found[0].group(0)]
+  optsName[0]
 
 proc literalEnd(s: string, open: int): int =
   ## The index of the bracket closing the one at `open` (one of ([{), string
@@ -951,7 +974,7 @@ proc apply*(input: string): string =
     echo "  [FAIL] custom models: spawnEnv() present " & $eDone.len & " time(s) with " &
       $ePristine.len & " unpatched SDK env copies left, expected 1 and 0 - re-audit"
   elif ePristine.len != 1:
-    echo "  [FAIL] custom models: expected exactly 1 SDK env copy `I=A?{...A}:{...process.env};I.CLAUDE_CODE_ENTRYPOINT||=\"sdk-ts\",I.CLAUDE_AGENT_SDK_VERSION||=`, found " &
+    echo "  [FAIL] custom models: expected exactly 1 SDK env copy `I=A?{...A}:{...process.env}[,x=..];I.CLAUDE_CODE_ENTRYPOINT||=\"sdk-ts\",I.CLAUDE_AGENT_SDK_VERSION||=`, found " &
       $ePristine.len & " - the Agent SDK's query() moved; re-audit sub-patch E"
   else:
     let site = ePristine[0]
@@ -966,10 +989,12 @@ proc apply*(input: string): string =
       let a = site.env
       result =
         result[0 ..< site.a] & c & "=" & SPAWN_CALL & "(" & a & "?{..." & a &
-        "}:{...process.env}," & opts & ");" & c & ".CLAUDE_CODE_ENTRYPOINT||=\"sdk-ts\"," &
-        c & ".CLAUDE_AGENT_SDK_VERSION||=" & result[site.b .. ^1]
+        "}:{...process.env}," & opts & ")" & site.tail & ";" & c &
+        ".CLAUDE_CODE_ENTRYPOINT||=\"sdk-ts\"," & c & ".CLAUDE_AGENT_SDK_VERSION||=" &
+        result[site.b .. ^1]
       let after = sdkEnvSites(result, true)
       if after.len != 1 or sdkEnvSites(result, false).len != 0 or after[0].opts != opts or
+          after[0].tail != site.tail or
           not transportTakesCopy(result, after[0].copy, after[0].b):
         echo "  [FAIL] custom models: spawnEnv() splice missing after replacement"
       else:

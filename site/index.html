@@ -758,12 +758,12 @@
   <div class="stat-line">
 <<<<<<< Updated upstream
     <span class="stat"><strong data-count="total">80</strong> <a href="#patches">patches on the official build, and growing</a></span>
-    <span class="stat"><strong data-count="core">50</strong> core: where Anthropic lacks compatibility</span>
-    <span class="stat"><strong data-count="community">30</strong> community: improvements and features</span>
+    <span class="stat"><strong data-count="core">49</strong> core: where Anthropic lacks compatibility</span>
+    <span class="stat"><strong data-count="community">31</strong> community: improvements and features</span>
 =======
     <span class="stat"><strong data-count="total">80</strong> <a href="#patches">patches on the official build, and growing</a></span>
-    <span class="stat"><strong data-count="core">50</strong> core: where Anthropic lacks compatibility</span>
-    <span class="stat"><strong data-count="community">30</strong> community: improvements and features</span>
+    <span class="stat"><strong data-count="core">49</strong> core: where Anthropic lacks compatibility</span>
+    <span class="stat"><strong data-count="community">31</strong> community: improvements and features</span>
 >>>>>>> Stashed changes
   </div>
 </div>
@@ -1217,7 +1217,7 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
   <p>The optional features in Settings &rarr; Extra &rarr; Community, in the same groups the app uses. Each has its own switch; all but the Theme picker start off, and off keeps Anthropic's behavior.</p>
 
   <div class="cf-search" id="cf-search" hidden>
-    <input type="search" id="cf-filter" data-count-placeholder="features" placeholder="Filter 25 features by name or description" aria-label="Filter community features" autocomplete="off">
+    <input type="search" id="cf-filter" data-count-placeholder="features" placeholder="Filter 26 features by name or description" aria-label="Filter community features" autocomplete="off">
     <button type="button" class="cf-clear" id="cf-clear" aria-label="Clear filter" hidden>&times;</button>
   </div>
 
@@ -1229,6 +1229,10 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
         <div class="cf-row">
           <div class="cf-title">Sessions in the sidebar <span class="cf-hint badge-default">applies live</span></div>
           <div class="cf-note">Add a Sessions row under Search in the Chat and Code tab sidebars (manageable in Edit sidebar and More). Opens the full list with Active and Archived tabs. Applies live.</div>
+        </div>
+        <div class="cf-row">
+          <div class="cf-title">System info in the side panel <span class="cf-hint badge-default">applies live</span></div>
+          <div class="cf-note">Add a System section with CPU, memory and disk use under Changes in a local Code session&#x27;s side panel. Show more adds use per thread, load, CPU temperature (&#xB0;F or &#xB0;C), swap and disk size. Applies live.</div>
         </div>
         <div class="cf-row">
           <div class="cf-title">Panel tabs <span class="cf-hint badge-default">applies live</span></div>
@@ -1390,13 +1394,13 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
   <div class="cowork-box">
     <div class="cowork-mode">
       <div class="badge badge-default">Always on</div>
-      <div class="tier-count" data-count="core">50</div>
+      <div class="tier-count" data-count="core">49</div>
       <h3>Core patches</h3>
-      <p>Where Anthropic lacks compatibility: general Linux patches for the tray, portals, Wayland and X11, the sandbox, Cowork on non-Debian distros and more, plus the shared infrastructure the features build on (the Extra settings pages, the theme engine, profiles). In the repo they are split into <span data-count="linux">38</span> Linux fixes (<code>patches/linux/</code>) and <span data-count="coreplumbing">12</span> core plumbing patches (<code>patches/core/</code>).</p>
+      <p>Where Anthropic lacks compatibility: general Linux patches for the tray, portals, Wayland and X11, the sandbox, Cowork on non-Debian distros and more, plus the shared infrastructure the features build on (the Extra settings pages, the theme engine, profiles). In the repo they are split into <span data-count="linux">37</span> Linux fixes (<code>patches/linux/</code>) and <span data-count="coreplumbing">12</span> core plumbing patches (<code>patches/core/</code>).</p>
     </div>
     <div class="cowork-mode">
       <div class="badge badge-exp">Switchable</div>
-      <div class="tier-count" data-count="community">30</div>
+      <div class="tier-count" data-count="community">31</div>
       <h3>Community patches</h3>
       <p>Improvements and features, each behind its own switch under Settings &rarr; Extra &rarr; Community (<code>patches/community/</code>); all but the Theme picker start off. Their switches are the <a href="#community">community features</a> above.</p>
     </div>
@@ -1414,13 +1418,13 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
     </div>
     <div class="pc-tiers" role="group" aria-label="Patch tier">
       <button type="button" class="pc-tier active" data-tier="all" aria-pressed="true">All (80)</button>
-      <button type="button" class="pc-tier" data-tier="core" aria-pressed="false">Core (50)</button>
-      <button type="button" class="pc-tier" data-tier="community" aria-pressed="false">Community (30)</button>
+      <button type="button" class="pc-tier" data-tier="core" aria-pressed="false">Core (49)</button>
+      <button type="button" class="pc-tier" data-tier="community" aria-pressed="false">Community (31)</button>
     </div>
   </div>
   <div id="pc-groups">
     <div class="cf-group pc-group" id="pc-community" data-tier="community">
-      <h3 class="pc-group-h">Community features <span class="pc-group-n">30</span></h3>
+      <h3 class="pc-group-h">Community features <span class="pc-group-n">31</span></h3>
       <div class="cf-group-sub">Improvements and features, each behind its own switch in Settings -&gt; Extra -&gt; Community. <code>patches/community/</code></div>
       <div class="cf-list">
         <div class="cf-row pc-row" id="patch-add_feature_theme_picker" data-tier="community">
@@ -1531,6 +1535,10 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/community/add_feature_sidebar_sessions.nim">add_feature_sidebar_sessions.nim</a> <span class="cf-hint badge-exp">Community</span></div>
           <div class="cf-note"><strong>Sessions in the sidebar</strong>: a <strong>Sessions</strong> row right after <strong>Search</strong> in the Chat and Code tab sidebars (manageable in <strong>Edit sidebar</strong> and <strong>More</strong>, stored per profile as <code>sidebarSessionsPinned</code>) opens upstream&#x27;s full session/chat list (<code>/recents</code> on Chat, <code>/epitaxy/sessions</code> or <code>/code/sessions</code> on Code, with <strong>Active</strong> and <strong>Archived</strong> tabs). A page script run in every 1P (<code>claude.ai</code> / <code>claude.com</code>) and 3P (<code>app://localhost</code>, skipping <code>/setup-desktop-3p</code>) page clones an upstream row, navigates through the app&#x27;s own router (found through the React fiber tree; <code>history.pushState</code> + <code>popstate</code> as a fallback) and marks the row active on those pages; a MutationObserver keeps it in place across re-renders. Off by default, applies live; the <code>.jsonc</code> key <code>sidebarSessions</code> locks it. Guide: <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/sidebar-sessions.md">sidebar-sessions.md</a></div>
         </div>
+        <div class="cf-row pc-row" id="patch-add_feature_system_info" data-tier="community">
+          <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/community/add_feature_system_info.nim">add_feature_system_info.nim</a> <span class="cf-hint badge-exp">Community</span></div>
+          <div class="cf-note"><strong>System info in the side panel</strong>: a <strong>System</strong> section after <strong>Changes</strong> (after <strong>Environment</strong> when Changes is hidden) in a local Code session&#x27;s side panel, with CPU, memory and disk use as bars; <strong>Show more</strong> expands inline with use per thread, load, CPU temperature (°F by default, °C in Settings as <code>systemInfoTempUnit</code>), swap and disk size. A page script run in every 1P and 3P page builds the section from the rail&#x27;s own header classes, keeps it in place with a MutationObserver, and polls the main process every 2 s while the window is visible (<code>os.cpus()</code> deltas, <code>os.freemem()</code>, <code>/proc/meminfo</code>, <code>fs.statfs()</code> of the session folder, <code>/sys/class/hwmon</code>; disk and sensor reads are asynchronous, one at a time and time-limited, so a hung mount never blocks the app). Off by default, applies live; the <code>.jsonc</code> key <code>systemInfo</code> locks it. Guide: <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/system-info.md">system-info.md</a>; anchors: <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/baseline/SYSTEM_INFO_ANCHORS.md">baseline/SYSTEM_INFO_ANCHORS.md</a></div>
+        </div>
         <div class="cf-row pc-row" id="patch-add_feature_cu_escape_abort" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/community/add_feature_cu_escape_abort.nim">add_feature_cu_escape_abort.nim</a> <span class="cf-hint badge-exp">Community</span></div>
           <div class="cf-note">Opt-in <strong>Escape stops Computer Use</strong> switch (group *Computer Use*, also on the Extra -&gt; Cowork (Linux) page): Escape stops Computer Use while Claude is working. On X11 a passive listener (<code>x11-bridge abort-watch</code>) stops it and Escape still reaches your apps; on Hyprland a non-consuming bind (<code>wlroots-bridge abort-watch</code>) does the same; on sway and KDE Plasma Wayland (<code>kwin-portal-bridge abort-watch</code>, through kglobalaccel) Escape is taken while Claude is working; GNOME, niri and other compositors have no stop key (use Stop sharing or Stop). The watcher runs only while the model works and three watcher failures in one app run turn it off for that run. Off by default = Anthropic&#x27;s own Escape handling exactly (its grab on X11, nothing on Wayland), applies live from the next task; the <code>.jsonc</code> key <code>computerUseEscapeAbort</code> locks the switch. <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/cu-escape-abort.md">Per-desktop behavior, cleanup and log lines</a></div>
@@ -1555,7 +1563,7 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_custom_themes" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/core/add_feature_custom_themes.nim">add_feature_custom_themes.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
-          <div class="cf-note">The theme engine: 141 bundled light/dark palettes and 50 animated SVG backdrops with frosted-glass surfaces, each with its own loading spinner, applied live across Chat, Cowork, Code and pop-out windows. Optional <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/themes.md#message-input-appearance">message input appearance</a> controls add a rounded frosted Chat panel or frost only the input field, with the original appearance preserved when off. Upstream has no app-wide theming beyond the light/dark toggle</div>
+          <div class="cf-note">The theme engine: 141 bundled light/dark palettes and 50 animated SVG backdrops with frosted-glass surfaces, each with its own loading spinner, applied live across Chat, Cowork, Code and pop-out windows, plus standalone top-level <code>customCss</code> even when no theme is active. Optional <a href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/themes.md#message-input-appearance">message input appearance</a> controls add a rounded frosted Chat panel or frost only the input field, with the original appearance preserved when off. Upstream has no app-wide theming beyond the light/dark toggle</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_extra_settings" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/core/add_feature_extra_settings.nim">add_feature_extra_settings.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
@@ -1600,7 +1608,7 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
       </div>
     </div>
     <div class="cf-group pc-group" id="pc-linux" data-tier="core">
-      <h3 class="pc-group-h">Linux compatibility <span class="pc-group-n">38</span></h3>
+      <h3 class="pc-group-h">Linux compatibility <span class="pc-group-n">37</span></h3>
       <div class="cf-group-sub">Always on: where Anthropic lacks compatibility on Linux. <code>patches/linux/</code></div>
       <div class="cf-list">
         <div class="cf-row pc-row" id="patch-enable_local_agent_mode" data-tier="core">
@@ -1650,10 +1658,6 @@ chmod +x Claude_Desktop-*-x86_64.AppImage && ./Claude_Desktop-*-x86_64.AppImage<
         <div class="cf-row pc-row" id="patch-fix_dock_bounce" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/linux/fix_dock_bounce.nim">fix_dock_bounce.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
           <div class="cf-note">Stops the app demanding attention in the taskbar on KDE and GNOME, which is what upstream&#x27;s macOS dock bounce turns into. Scoped to the attention APIs only, so bringing the window to the front still works</div>
-        </div>
-        <div class="cf-row pc-row" id="patch-fix_focus_follows_mouse_raise" data-tier="core">
-          <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/linux/fix_focus_follows_mouse_raise.nim">fix_focus_follows_mouse_raise.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
-          <div class="cf-note">Stops the window raising itself when it gains focus without a raise, as with focus-follows-mouse on KDE or Cinnamon. Upstream refocuses its web view from the window&#x27;s <code>focus</code> event, and on Linux Electron turns that into a window activation (xdg_activation on Wayland, <code>_NET_ACTIVE_WINDOW</code> on X11) that the window manager answers with a raise. Upstream&#x27;s shared focus helper already skips the refocus when the window is not active or the view already has focus; what remains is an active window refocusing its view, and the startup prefocus, which now run without activating (raising) the window. Tray, second-instance and notification activations still raise the window (<a href="https://github.com/anthropics/claude-code/issues/75905">anthropics/claude-code#75905</a>)</div>
         </div>
         <div class="cf-row pc-row" id="patch-fix_host_tool_paths_linux" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/patrickjaja/claude-desktop-extra/blob/master/patches/linux/fix_host_tool_paths_linux.nim">fix_host_tool_paths_linux.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
