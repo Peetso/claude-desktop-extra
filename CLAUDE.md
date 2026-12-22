@@ -42,6 +42,7 @@ node /tmp/src/scripts/tests/community/test-custom-models-main.mjs
 node /tmp/src/scripts/tests/windows/test-windows-profiles.mjs
 node /tmp/src/scripts/tests/windows/test-windows-feature-gates.mjs
 node /tmp/src/scripts/tests/windows/test-windows-update-notice.mjs
+node /tmp/src/scripts/tests/windows/test-windows-installer.mjs   # on Windows only; CI runs it in the smoke-test job
 node /tmp/src/scripts/tests/core/test-extra-settings-dom.mjs   # needs Chromium
 scripts/windows/build-windows.sh --out dist                   # Node 24+, Nim + regex, asar
 ```

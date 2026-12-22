@@ -157,6 +157,19 @@ jobs:
           name: windows-${{ matrix.arch }}
           path: dist
 
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+          sparse-checkout: |
+            packaging/windows
+            scripts/tests/windows
+
+      # Skipped on the Linux build job: it needs Windows PowerShell and
+      # Windows' locking of running programs.
+      - name: Installer test (files in use)
+        shell: pwsh
+        run: node repo/scripts/tests/windows/test-windows-installer.mjs
+
       - name: Install and boot a test profile
         shell: pwsh
         run: |

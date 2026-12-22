@@ -129,8 +129,61 @@ function Stop-IfRunning {
   }
 }
 
+# Ends what the closed app left running from its own folder. Chrome keeps
+# resources\chrome-native-host.exe alive (and starts it again) for the browser
+# extension, and Windows locks the file of a running program. Matched by path,
+# so the official app's copies are never touched.
+function Stop-Helpers {
+  $prefix = (Join-Path $InstallDir 'app') + '\'
+  $helpers = @(Get-Process -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path -ine $Exe -and $_.Path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
+  foreach ($p in $helpers) {
+    # Gone already, or not ours to end: the folder move decides.
+    try { $p.Kill(); [void]$p.WaitForExit(2000) } catch { }
+  }
+}
+
+# Moves the installed app\ to app.old, or throws with app\ untouched. A folder
+# moves whole or not at all, so a file in use cannot leave half an app behind;
+# and once it has moved, Chrome finds no helper to start again.
+function Move-AppAside {
+  $dest = Join-Path $InstallDir 'app'
+  $old = Join-Path $InstallDir 'app.old'
+  if (Test-Path $old) { Remove-Item -Recurse -Force $old }
+  if (-not (Test-Path $dest)) { return }
+  for ($try = 1; ; $try++) {
+    Stop-IfRunning
+    Stop-Helpers
+    try { [System.IO.Directory]::Move($dest, $old); return }
+    catch {
+      if ($try -ge 20) {
+        throw "Cannot replace $dest because a file in it is in use: $($_.Exception.InnerException.Message) Nothing was changed. Close Chrome and any window open in that folder, then run this again."
+      }
+      Start-Sleep -Milliseconds 250
+    }
+  }
+}
+
+# The replaced app is only leftovers by now: a file still in use there must not
+# fail an install that is done. The next run clears it.
+function Remove-OldApp {
+  $old = Join-Path $InstallDir 'app.old'
+  if (-not (Test-Path $old)) { return }
+  try { Remove-Item -Recurse -Force $old }
+  catch { Write-Warning "Could not remove all of $old (a file is in use). It is safe to delete." }
+}
+
+# An install cut off between its two moves left app.old and no app\: put it back.
+function Restore-InterruptedInstall {
+  $dest = Join-Path $InstallDir 'app'
+  $old = Join-Path $InstallDir 'app.old'
+  if ((Test-Path (Join-Path $old 'claude.exe')) -and -not (Test-Path $dest)) { [System.IO.Directory]::Move($old, $dest) }
+}
+
 if ($Uninstall) {
   Stop-IfRunning
+  # First, so that a file in use stops the uninstall before it removes anything.
+  if (Test-Path $InstallDir) { Move-AppAside }
   # The shared-data link goes (link only, never what it points to).
   if (Test-SharedMode) { (Get-Item $OfficialLink -Force).Delete() }
   if (Test-Path $InstallDir) { Remove-Item -Recurse -Force $InstallDir }
@@ -187,6 +240,7 @@ if ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe'))) {
   New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
   $dest = Join-Path $InstallDir 'app'
   $staging = Join-Path $InstallDir 'app.new'
+  Restore-InterruptedInstall
   if (Test-Path $staging) { Remove-Item -Recurse -Force $staging }
   if ($HasZip) {
     # Unpacked here rather than by Explorer: the app's deepest paths fit
@@ -213,8 +267,13 @@ if ($HasZip -or (Test-Path (Join-Path $SourceDir 'claude.exe'))) {
     Remove-Item -Recurse -Force $staging
     throw "This package's resources\app.asar has no Extra code (it is Anthropic's unpatched app). Nothing was changed; use a release zip from github.com/stratosjl/claude-desktop-extra or rebuild it."
   }
-  if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
-  Rename-Item $staging 'app'
+  try { Move-AppAside } catch { Remove-Item -Recurse -Force $staging; throw }
+  try { [System.IO.Directory]::Move($staging, $dest) }
+  catch {
+    Restore-InterruptedInstall
+    throw "Could not put the new app in place: $($_.Exception.Message) The installed version was kept."
+  }
+  Remove-OldApp
   foreach ($f in @('VERSION.txt', 'README-Windows.txt', 'Install-ClaudeExtra.ps1', 'Install.cmd')) {
     $p = Join-Path $PSScriptRoot $f
     if (Test-Path $p) { Copy-Item -Force $p $InstallDir }
